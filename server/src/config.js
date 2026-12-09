@@ -1,0 +1,88 @@
+import 'dotenv/config';
+
+function required(name, fallback) {
+  const value = process.env[name] ?? fallback;
+  if (value === undefined || value === '') {
+    throw new Error(`Missing required environment variable ${name}`);
+  }
+  return value;
+}
+
+const isProduction = process.env.NODE_ENV === 'production';
+
+export const config = {
+  isProduction,
+  port: Number(process.env.PORT || 4000),
+  databaseUrl: required('DATABASE_URL'),
+  databaseSsl: process.env.DATABASE_SSL
+    ? process.env.DATABASE_SSL === 'true'
+    : isProduction,
+  jwtSecret: (() => {
+    const secret = required('JWT_SECRET');
+    if (isProduction && secret.length < 32) {
+      throw new Error('JWT_SECRET must be at least 32 characters in production');
+    }
+    return secret;
+  })(),
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
+  // Comma separated list of allowed browser origins (your Vercel domain).
+  frontendUrl: (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, ''),
+  corsOrigins: (process.env.CORS_ORIGINS || process.env.FRONTEND_URL || 'http://localhost:5173')
+    .split(',')
+    .map((o) => o.trim().replace(/\/$/, ''))
+    .filter(Boolean),
+  publicApiUrl: (process.env.PUBLIC_API_URL || `http://localhost:${process.env.PORT || 4000}`).replace(/\/$/, ''),
+  paystack: {
+    secretKey: process.env.PAYSTACK_SECRET_KEY || '',
+    publicKey: process.env.PAYSTACK_PUBLIC_KEY || '',
+    baseUrl: (process.env.PAYSTACK_BASE_URL || 'https://api.paystack.co').replace(/\/$/, ''),
+  },
+  cloudinary: {
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
+    apiKey: process.env.CLOUDINARY_API_KEY || '',
+    apiSecret: process.env.CLOUDINARY_API_SECRET || '',
+    folder: process.env.CLOUDINARY_FOLDER || 'ghost-offers-partner',
+  },
+  email: {
+    // resend | json (json writes nothing externally; used by the automated tests)
+    transport: process.env.EMAIL_TRANSPORT || 'resend',
+    // The sender, on a domain verified in Resend (Resend -> Domains), e.g. "Ghost Offers Partner <hello@yourdomain.com>".
+    from: process.env.EMAIL_FROM || '',
+  },
+  // Every email (account, notifications, announcements, video releases, campaigns) is sent through the Resend API.
+  resend: {
+    apiKey: process.env.RESEND_API_KEY || '',
+    apiUrl: (process.env.RESEND_API_URL || 'https://api.resend.com').replace(/\/+$/, ''),
+    // The signing secret of the Resend webhook (starts with whsec_), used to verify delivery events.
+    webhookSecret: process.env.RESEND_WEBHOOK_SECRET || '',
+    // Resend accepts a limited number of API requests per second (2 by default). Sends are spaced to stay under it.
+    requestsPerSecond: Math.max(1, Number(process.env.RESEND_REQUESTS_PER_SECOND || 2)),
+  },
+  // Web push through OneSignal. The App ID is public (the browser gets the same value as VITE_ONESIGNAL_APP_ID);
+  // the REST API key is private and is only ever used here, on the server.
+  onesignal: {
+    appId: (process.env.ONESIGNAL_APP_ID || '').trim(),
+    restApiKey: (process.env.ONESIGNAL_REST_API_KEY || '').trim(),
+    apiUrl: (process.env.ONESIGNAL_API_URL || 'https://api.onesignal.com').replace(/\/+$/, ''),
+  },
+  campaigns: {
+    // The limits of your Resend plan (free plan: 100 a day, 3,000 a month). 0 means no limit of our own.
+    // Every email counts toward them: campaigns, announcements, account emails and video-release notifications.
+    dailyLimit: Number(process.env.CAMPAIGN_DAILY_LIMIT ?? 100),
+    monthlyLimit: Number(process.env.CAMPAIGN_MONTHLY_LIMIT ?? 3000),
+    // Emails kept free each day for registration, payment and reminder emails.
+    transactionalReserve: Number(process.env.CAMPAIGN_TRANSACTIONAL_RESERVE ?? 20),
+    // Emails sent per scheduler run (once a minute), and how many at the same time.
+    batchSize: Math.max(1, Number(process.env.CAMPAIGN_BATCH_SIZE || 50)),
+    concurrency: Math.max(1, Math.min(10, Number(process.env.CAMPAIGN_CONCURRENCY || 4))),
+  },
+  scheduler: {
+    enabled: process.env.SCHEDULER_ENABLED !== 'false',
+    intervalMs: Number(process.env.SCHEDULER_INTERVAL_MS || 60_000),
+    cronSecret: process.env.CRON_SECRET || '',
+  },
+};
+
+// Fixed by business rule: VVIP costs exactly ₦300,000.
+export const VVIP_PRICE_KOBO = 300_000 * 100;
+export const DEFAULT_VIP_PRICE_KOBO = 10_000 * 100;

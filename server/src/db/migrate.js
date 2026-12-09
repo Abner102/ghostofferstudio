@@ -1,0 +1,129 @@
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { pool } from './pool.js';
+import {
+  FEATURE_CARD_DEFAULTS,
+  FEATURE_DEFAULTS,
+  NOTIFICATION_RULE_DEFAULTS,
+  PERMISSION_DEFAULTS,
+  PLAN_DEFAULTS,
+  SETTING_DEFAULTS,
+  VIDEO_SLOTS,
+  defaultProgram,
+} from './defaults.js';
+import { VVIP_PRICE_KOBO } from '../config.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+export async function migrate({ log = console.log } = {}) {
+  const sql = await readFile(path.join(here, 'schema.sql'), 'utf8');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Safety for deploys on a shared database: wait at most 60s for a table lock (then fail with a clear
+    // message instead of the 2-minute statement timeout), and if this process dies mid-migration the
+    // database ends the abandoned transaction after 60s, so it can never keep tables locked.
+    await client.query("SET LOCAL lock_timeout = '60s'");
+    await client.query("SET LOCAL idle_in_transaction_session_timeout = '60s'");
+    await client.query(sql);
+
+    for (const p of PLAN_DEFAULTS) {
+      await client.query(
+        `INSERT INTO membership_plans (tier, name, price_kobo, tagline, benefits)
+         VALUES ($1, $2, $3, $4, $5::jsonb) ON CONFLICT (tier) DO NOTHING`,
+        [p.tier, p.name, p.price_kobo, p.tagline, JSON.stringify(p.benefits)],
+      );
+    }
+    // The VVIP price is a fixed business rule.
+    await client.query(`UPDATE membership_plans SET price_kobo = $1 WHERE tier = 'vvip'`, [VVIP_PRICE_KOBO]);
+
+    for (const [key, description, byTier] of PERMISSION_DEFAULTS) {
+      for (const tier of ['free', 'vip', 'vvip']) {
+        await client.query(
+          `INSERT INTO membership_permissions (tier, permission_key, allowed, description)
+           VALUES ($1, $2, $3, $4) ON CONFLICT (tier, permission_key) DO NOTHING`,
+          [tier, key, byTier[tier], description],
+        );
+      }
+    }
+
+    for (const [key, enabled, label, description] of FEATURE_DEFAULTS) {
+      await client.query(
+        `INSERT INTO feature_settings (feature_key, enabled, label, description)
+         VALUES ($1, $2, $3, $4) ON CONFLICT (feature_key) DO NOTHING`,
+        [key, enabled, label, description],
+      );
+    }
+
+    for (const [key, value] of Object.entries(SETTING_DEFAULTS)) {
+      await client.query(
+        // New default fields are added; values the admin has already edited are kept.
+        `INSERT INTO website_settings (setting_key, value, published_at) VALUES ($1, $2::jsonb, now())
+         ON CONFLICT (setting_key) DO UPDATE SET value = $2::jsonb || website_settings.value`,
+        [key, JSON.stringify(value)],
+      );
+    }
+
+    for (const [i, [key, tier, perm, icon, link, title, description, benefits]] of FEATURE_CARD_DEFAULTS.entries()) {
+      await client.query(
+        `INSERT INTO feature_cards (card_key, required_tier, permission_key, icon, link_path, title, description, benefits, sort_order)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9) ON CONFLICT (card_key) DO NOTHING`,
+        [key, tier, perm, icon, link, title, description, JSON.stringify(benefits), i * 10],
+      );
+    }
+
+    for (const [slot, title, description] of VIDEO_SLOTS) {
+      const minTier = slot === 'vvip_welcome' ? 'vvip' : slot === 'vip_welcome' ? 'vip' : 'free';
+      await client.query(
+        `INSERT INTO videos (slot, title, description, min_tier, category)
+         VALUES ($1, $2, $3, $4, 'onboarding') ON CONFLICT (slot) DO NOTHING`,
+        [slot, title, description, minTier],
+      );
+    }
+
+    for (const [key, label, title, body] of NOTIFICATION_RULE_DEFAULTS) {
+      await client.query(
+        `INSERT INTO notification_rules (rule_key, label, title_template, body_template)
+         VALUES ($1, $2, $3, $4) ON CONFLICT (rule_key) DO NOTHING`,
+        [key, label, title, body],
+      );
+    }
+
+    // A draft skeleton of the four-day program, created only on a fresh database.
+    const { rows } = await client.query('SELECT count(*)::int AS n FROM programs');
+    if (rows[0].n === 0) {
+      const p = defaultProgram();
+      const { rows: created } = await client.query(
+        `INSERT INTO programs (title, slug, summary, description, status, is_featured, what_you_learn, tools, preparation)
+         VALUES ($1, $2, $3, $4, 'draft', TRUE, $5::jsonb, $6::jsonb, $7::jsonb) RETURNING id`,
+        [p.title, p.slug, p.summary, p.description,
+          JSON.stringify(p.what_you_learn), JSON.stringify(p.tools), JSON.stringify(p.preparation)],
+      );
+      for (const [n, title] of p.days) {
+        await client.query(
+          'INSERT INTO program_days (program_id, day_number, title) VALUES ($1, $2, $3)',
+          [created[0].id, n, title],
+        );
+      }
+      log('[migrate] created draft four-day program skeleton');
+    }
+
+    await client.query('COMMIT');
+    log('[migrate] schema and defaults are up to date');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  migrate()
+    .then(() => pool.end())
+    .catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
+}

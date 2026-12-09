@@ -1,0 +1,50 @@
+# Render Blueprint for the Ghost Offers Partner API.
+# Render -> New -> Blueprint -> pick this repository. Fill in the secret values when asked.
+services:
+  - type: web
+    name: ghost-offers-partner-api
+    runtime: node
+    # Frankfurt is the Render region closest to the Supabase database (eu-west-1, Ireland).
+    # Every database query crosses this distance, so keep the API and database close together.
+    region: frankfurt
+    rootDir: server
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: FRONTEND_URL
+        sync: false
+      - key: PUBLIC_API_URL
+        sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: PAYSTACK_PUBLIC_KEY
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: DISPLAY_TIMEZONE
+        value: Africa/Lagos
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: RESEND_WEBHOOK_SECRET
+        sync: false
+      - key: CAMPAIGN_DAILY_LIMIT
+        value: "100"
+      - key: CAMPAIGN_MONTHLY_LIMIT
+        value: "3000"
+      - key: CRON_SECRET
+        generateValue: true

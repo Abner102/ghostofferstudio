@@ -1,0 +1,100 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import compression from 'compression';
+import rateLimit from 'express-rate-limit';
+import crypto from 'node:crypto';
+import { config } from './config.js';
+import { query } from './db/pool.js';
+import { errorHandler, notFound } from './utils/http.js';
+import authRoutes from './routes/auth.js';
+import publicRoutes from './routes/public.js';
+import onboardingRoutes from './routes/onboarding.js';
+import memberRoutes from './routes/member.js';
+import paymentRoutes, { webhookHandler } from './routes/payments.js';
+import adminRoutes from './routes/admin.js';
+import pushRoutes from './routes/push.js';
+import { runSchedulerTick } from './services/scheduler.js';
+import { handleDeliveryEvent } from './services/campaigns.js';
+import { verifyWebhookSignature } from './services/email.js';
+
+export function createApp() {
+  const app = express();
+  app.set('trust proxy', 1); // Render sits behind a proxy
+  app.disable('x-powered-by');
+
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  // Gzip JSON responses (the site payload shrinks to a fraction of its size on slow phone networks).
+  app.use(compression({ threshold: 1024 }));
+  app.use(cors({
+    origin(origin, cb) {
+      if (!origin || config.corsOrigins.includes(origin.replace(/\/$/, ''))) return cb(null, true);
+      return cb(null, false);
+    },
+    credentials: false,
+    maxAge: 600,
+  }));
+
+  // The webhook needs the raw body for signature verification, so it comes before express.json().
+  app.post('/api/payments/webhook', ...webhookHandler);
+
+  // Resend delivery events (delivered, bounced, complained, failed...). Signed with Svix, so the raw body
+  // is needed: this route comes before express.json() and before the rate limiter.
+  app.post('/api/webhooks/resend', express.raw({ type: '*/*', limit: '1mb' }), async (req, res, next) => {
+    if (!config.resend.webhookSecret) return res.status(503).json({ error: 'Resend webhook is not configured.' });
+    const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
+    if (!verifyWebhookSignature(raw, req.headers)) return res.status(401).json({ error: 'Invalid signature' });
+    let evt;
+    try { evt = JSON.parse(raw); } catch { return res.status(400).json({ error: 'Invalid JSON' }); }
+    try {
+      const result = await handleDeliveryEvent(evt, String(req.headers['svix-id']));
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.use(express.json({ limit: '1mb' }));
+  app.use('/api', rateLimit({
+    windowMs: 60_000,
+    limit: Number(process.env.API_RATE_LIMIT || 300),
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many requests. Please slow down.' },
+  }));
+
+  app.get('/api/health', async (_req, res) => {
+    try {
+      await query('SELECT 1');
+      res.json({ ok: true, database: 'up', time: new Date().toISOString() });
+    } catch {
+      res.status(503).json({ ok: false, database: 'down' });
+    }
+  });
+
+  // For an external cron service (useful when the host sleeps between requests).
+  app.post('/api/cron/tick', async (req, res, next) => {
+    const secret = config.scheduler.cronSecret;
+    const given = String(req.headers['x-cron-secret'] || '');
+    const ok = secret && given.length === secret.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret));
+    if (!ok) return res.status(401).json({ error: 'Unauthorized' });
+    try {
+      res.json(await runSchedulerTick());
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.use('/api/auth', authRoutes);
+  app.use('/api/public', publicRoutes);
+  app.use('/api/onboarding', onboardingRoutes);
+  app.use('/api/member', memberRoutes);
+  app.use('/api/payments', paymentRoutes);
+  app.use('/api/admin', adminRoutes);
+  app.use('/api/push', pushRoutes);
+
+  app.use('/api', (_req, _res, next) => next(notFound('API route not found.')));
+  app.get('/', (_req, res) => res.json({ name: 'Ghost Offers Partner API', status: 'ok' }));
+  app.use(errorHandler);
+  return app;
+}

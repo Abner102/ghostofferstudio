@@ -1,0 +1,145 @@
+@import "tailwindcss";
+
+@theme {
+  --color-gold-50: #fdf8e7;
+  --color-gold-100: #faefc4;
+  --color-gold-200: #f4dc85;
+  --color-gold-300: #ecc54a;
+  --color-gold-400: #e3b341;
+  --color-gold-500: #c99a1a;
+  --color-gold-600: #a57a10;
+  --color-gold-700: #7f5c0f;
+  --color-brand-blue: #1d4ed8;
+  --color-brand-green: #16a34a;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body { @apply bg-white text-slate-800 antialiased; overflow-x: clip; }
+/* Phones: no grey flash on tap. overflow-x: clip above stops any stray wide element from making the page zoom out. */
+* { -webkit-tap-highlight-color: transparent; }
+
+/* Moving background for the hero: slow zoom and drift ("Ken Burns"). */
+@keyframes kenburns {
+  0% { transform: scale(1.05) translate(0, 0); }
+  50% { transform: scale(1.18) translate(-2%, -1.5%); }
+  100% { transform: scale(1.05) translate(0, 0); }
+}
+.animate-kenburns { animation: kenburns 24s ease-in-out infinite; }
+
+@keyframes floaty {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-12px); }
+}
+.animate-floaty { animation: floaty 7s ease-in-out infinite; }
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: none; }
+}
+.animate-fade-up { animation: fade-up .7s ease-out both; }
+
+/* Each page fades in when it opens. */
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.animate-page { animation: page-in .35s ease-out both; }
+
+/* Sections slide in as they scroll into view (see components/Reveal.jsx). */
+.reveal { opacity: 0; transform: translateY(28px); transition: opacity .7s ease, transform .7s cubic-bezier(.2, .7, .2, 1); }
+.reveal.reveal-left { transform: translateX(-28px); }
+.reveal.reveal-right { transform: translateX(28px); }
+.reveal.reveal-zoom { transform: scale(.94); }
+.reveal.is-visible { opacity: 1; transform: none; }
+
+/* Children appear one after another. */
+.stagger > * { animation: fade-up .6s ease-out both; }
+.stagger > *:nth-child(2) { animation-delay: .06s; }
+.stagger > *:nth-child(3) { animation-delay: .12s; }
+.stagger > *:nth-child(4) { animation-delay: .18s; }
+.stagger > *:nth-child(5) { animation-delay: .24s; }
+.stagger > *:nth-child(6) { animation-delay: .30s; }
+.stagger > *:nth-child(n+7) { animation-delay: .36s; }
+
+/* Cards lift slightly under the pointer. */
+.lift { transition: transform .25s ease, box-shadow .25s ease; }
+.lift:hover { transform: translateY(-4px); box-shadow: 0 14px 34px -12px rgba(15, 23, 42, .22); }
+.reveal.lift { transition: opacity .7s ease, transform .7s cubic-bezier(.2, .7, .2, 1), box-shadow .25s ease; }
+.reveal.lift.is-visible:hover { transition-duration: .25s; transition-delay: 0s !important; }
+
+/* Dashboard charts grow in. */
+@keyframes bar-grow { from { transform: scaleY(0); } }
+@keyframes fill-grow { from { transform: scaleX(0); } }
+.chart-bar { transform-origin: bottom; animation: bar-grow .7s cubic-bezier(.2, .7, .2, 1) both; transition: background-color .2s; }
+.chart-fill { transform-origin: left; animation: fill-grow .9s cubic-bezier(.2, .7, .2, 1) both; }
+
+/* The bell on the notification invitation. */
+@keyframes wiggle { 0%, 60%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(-14deg); } 20%, 40% { transform: rotate(14deg); } 50% { transform: rotate(-6deg); } }
+
+/* Branded page loader. */
+@keyframes loader-orbit { to { transform: rotate(360deg); } }
+@keyframes loader-pulse { 0%, 100% { transform: scale(.85); opacity: .7; } 50% { transform: scale(1); opacity: 1; } }
+.loader-ring { animation: loader-orbit 1s linear infinite; }
+.loader-core { animation: loader-pulse 1.4s ease-in-out infinite; }
+@keyframes loader-bar { 0% { left: -40%; } 100% { left: 100%; } }
+.loader-bar { position: relative; overflow: hidden; }
+.loader-bar::after { content: ""; position: absolute; top: 0; bottom: 0; width: 40%; left: -40%; border-radius: 9999px; background: linear-gradient(90deg, #e3b341, #f4dc85); animation: loader-bar 1.1s ease-in-out infinite; }
+
+/* Loading placeholders. */
+@keyframes shimmer { 100% { transform: translateX(100%); } }
+.skeleton { position: relative; overflow: hidden; background: #e2e8f0; border-radius: .75rem; }
+.skeleton::after {
+  content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .65), transparent); animation: shimmer 1.3s infinite;
+}
+
+/* A soft light sweeping across gold buttons. */
+@keyframes shine { 0% { left: -60%; } 60%, 100% { left: 130%; } }
+.btn-gold { position: relative; overflow: hidden; }
+.btn-gold::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%; transform: skewX(-20deg);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .55), transparent); animation: shine 3.5s ease-in-out infinite;
+}
+
+/* Slowly moving gradient for hero cards. */
+@keyframes gradient-pan { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+.animate-gradient { background-size: 200% 200%; animation: gradient-pan 12s ease infinite; }
+
+@keyframes pop-in { 0% { transform: scale(.6); opacity: 0; } 70% { transform: scale(1.08); } 100% { transform: scale(1); opacity: 1; } }
+.animate-pop { animation: pop-in .45s ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+  .reveal { opacity: 1; transform: none; }
+}
+
+.text-gold-gradient {
+  background: linear-gradient(90deg, #f4dc85, #e3b341, #c99a1a);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Rich text written in the CMS */
+.rich-text p { margin: 0 0 .85em; line-height: 1.7; }
+.rich-text p:last-child { margin-bottom: 0; }
+.rich-text ul { list-style: disc; padding-left: 1.4em; margin: 0 0 .85em; }
+.rich-text ol { list-style: decimal; padding-left: 1.4em; margin: 0 0 .85em; }
+.rich-text a { color: var(--color-brand-blue); text-decoration: underline; }
+.rich-text h2 { font-size: 1.35em; font-weight: 700; margin: .6em 0 .4em; }
+.rich-text h3 { font-size: 1.15em; font-weight: 700; margin: .6em 0 .4em; }
+.rich-text blockquote { border-left: 3px solid var(--color-gold-400); padding-left: .9em; color: #475569; }
+
+.btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 active:scale-[.97] disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100; }
+.btn-green { @apply bg-brand-green text-white hover:bg-green-700 focus-visible:ring-green-600; }
+.btn-blue { @apply bg-brand-blue text-white hover:bg-blue-800 focus-visible:ring-blue-600; }
+.btn-gold { @apply bg-gradient-to-r from-gold-400 to-gold-500 text-slate-900 hover:from-gold-300 hover:to-gold-400 focus-visible:ring-gold-500; }
+.btn-outline { @apply border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus-visible:ring-slate-400; }
+.btn-ghost { @apply text-slate-600 hover:bg-slate-100; }
+.btn-danger { @apply bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-600; }
+.btn-sm { @apply px-3 py-1.5 text-xs; }
+
+.card { @apply rounded-2xl border border-slate-200 bg-white shadow-sm; }
+.input { @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-blue-100; }
+.label { @apply mb-1 block text-sm font-medium text-slate-700; }

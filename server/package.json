@@ -1,0 +1,38 @@
+{
+  "name": "ghost-offers-partner-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Ghost Offers Partner API (powered by EasySalesExport)",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=18.18"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "migrate": "node src/db/migrate.js",
+    "create-admin": "node src/db/create-admin.js",
+    "test": "node test/run-integration.js",
+    "local-db": "node scripts/local-db.js",
+    "email:test": "node scripts/email-test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cloudinary": "^2.5.1",
+    "compression": "^1.8.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.4.1",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.13.1",
+    "sanitize-html": "^2.18.2",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@electric-sql/pglite-socket": "^0.3.3"
+  }
+}

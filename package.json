@@ -1,0 +1,8 @@
+{
+  "name": "ghost-offers-partner",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node dev.js"
+  }
+}

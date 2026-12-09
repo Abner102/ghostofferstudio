@@ -1,0 +1,388 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { query } from '../db/pool.js';
+import { publicUser, requireAuth } from '../middleware/auth.js';
+import { ah, forbidden, notFound, parse } from '../utils/http.js';
+import { optUrl, uuid } from '../utils/validators.js';
+import { accessContext, sessionPermission } from '../services/access.js';
+import { featuredProgram, getSettings, isFeatureEnabled, programPhase } from '../services/settings.js';
+import {
+  communityFor, mediaView, plansFor, programSchedule, programView, slotVideos,
+} from '../services/content.js';
+import { personalize } from '../services/notifications.js';
+import {
+  PHASE_MESSAGES, memberView, playbackFor, recordOpen, recordProgress, videosForMember,
+} from '../services/content-videos.js';
+import { HttpError } from '../utils/http.js';
+import { featureCatalogue } from '../services/feature-cards.js';
+import { getForMember, listForMember, markRead, unreadCount } from '../services/announcements.js';
+
+const router = Router();
+router.use(requireAuth);
+
+// Load the access context once per request.
+router.use(ah(async (req, _res, next) => {
+  req.access = await accessContext(req.user);
+  next();
+}));
+
+async function ensureEnrolled(userId, programId) {
+  await query(
+    'INSERT INTO program_enrollments (user_id, program_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+    [userId, programId],
+  );
+}
+
+/** Everything a member dashboard shows. Content depends on the member's verified tier. */
+/** The whole feature catalogue with open or locked status for this member. No protected links. */
+router.get('/features', ah(async (req, res) => {
+  res.json(await featureCatalogue(req.user, req.access));
+}));
+
+// ---------------------------------------------------------------- Announcements
+// Only announcements for this member's CURRENT tier (or that name them) are ever returned.
+
+router.get('/announcements', ah(async (req, res) => {
+  const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 50);
+  const page = Math.max(Number(req.query.page) || 1, 1);
+  const data = await listForMember(req.user.id, req.access.tier, { limit, offset: (page - 1) * limit, unreadOnly: req.query.unread === 'true' });
+  res.json({ ...data, page, limit });
+}));
+
+router.get('/announcements/unread-count', ah(async (req, res) => {
+  res.json({ unread: await unreadCount(req.user.id, req.access.tier) });
+}));
+
+router.post('/announcements/read-all', ah(async (req, res) => {
+  res.json({ marked: await markRead(req.user.id, req.access.tier) });
+}));
+
+router.get('/announcements/:id', ah(async (req, res) => {
+  const a = await getForMember(parse(uuid, req.params.id), req.user.id, req.access.tier);
+  if (!a) throw notFound('Announcement not found.');
+  res.json({ announcement: a });
+}));
+
+router.post('/announcements/:id/read', ah(async (req, res) => {
+  const id = parse(uuid, req.params.id);
+  if (!(await getForMember(id, req.user.id, req.access.tier))) throw notFound('Announcement not found.');
+  await markRead(req.user.id, req.access.tier, [id]);
+  res.json({ ok: true, unread: await unreadCount(req.user.id, req.access.tier) });
+}));
+
+router.get('/dashboard', ah(async (req, res) => {
+  const ctx = req.access;
+  const program = await featuredProgram();
+  const visibleProgram = program && program.status === 'published' ? program : null;
+  if (visibleProgram && req.user.role === 'member') await ensureEnrolled(req.user.id, visibleProgram.id);
+
+  const welcomeSlot = ctx.tier === 'vvip' ? ['vip_welcome', 'vvip_welcome'] : ctx.tier === 'vip' ? ['vip_welcome'] : [];
+  const [settings, schedule, community, plans, unread, announcements, videos, recent, progress] = await Promise.all([
+    getSettings(['dashboard', 'onboarding']),
+    visibleProgram ? programSchedule(visibleProgram.id, ctx) : [],
+    communityFor(ctx),
+    plansFor(ctx.tier),
+    query('SELECT count(*)::int AS n FROM user_notifications WHERE user_id = $1 AND read_at IS NULL', [req.user.id]),
+    query(
+      `SELECT n.id, n.title, n.body, n.category, n.link_url, n.sent_at, un.read_at
+         FROM user_notifications un JOIN notifications n ON n.id = un.notification_id
+        WHERE un.user_id = $1 ORDER BY n.sent_at DESC NULLS LAST LIMIT 5`,
+      [req.user.id],
+    ),
+    ctx.has('vip_welcome_experience') && welcomeSlot.length ? slotVideos(welcomeSlot) : {},
+    query(
+      `SELECT * FROM (
+         SELECT id, 'video' AS type, title, description, thumbnail_url, category, min_tier, created_at AS published_at
+           FROM videos WHERE is_published AND slot IS NULL
+         UNION ALL
+         SELECT id, 'recording', title, description, thumbnail_url, category, min_tier, COALESCE(published_at, created_at)
+           FROM recordings WHERE is_published) x
+        ORDER BY published_at DESC LIMIT 6`,
+    ),
+    query(
+      `SELECT count(*) FILTER (WHERE completed_at IS NOT NULL)::int AS completed, count(*)::int AS started
+         FROM learning_progress WHERE user_id = $1`,
+      [req.user.id],
+    ),
+  ]);
+
+  const dashText = settings.dashboard || {};
+  const welcomeTemplate = ctx.tier === 'vvip' ? dashText.vvipWelcome : ctx.tier === 'vip' ? dashText.vipWelcome : dashText.freeWelcome;
+
+  res.json({
+    user: publicUser(req.user),
+    tier: ctx.tier,
+    permissions: ctx.perms,
+    texts: { ...dashText, welcome: personalize(welcomeTemplate || 'Welcome, {{name}}.', req.user) },
+    onboarding: settings.onboarding || {},
+    program: visibleProgram ? { ...programView(visibleProgram), image_url: visibleProgram.image_url } : null,
+    schedule,
+    community,
+    plans,
+    unreadNotifications: unread.rows[0].n,
+    announcements: announcements.rows.map((a) => ({ ...a, title: personalize(a.title, req.user), body: personalize(a.body, req.user) })),
+    welcomeVideos: videos,
+    recentContent: recent.rows.map((r) => ({ ...r, locked: !ctx.can(r.min_tier, r.type === 'video' ? 'training_videos' : 'recordings') })),
+    progress: progress.rows[0],
+    serverTime: new Date().toISOString(),
+  });
+}));
+
+router.get('/programs', ah(async (req, res) => {
+  const { rows } = await query(
+    `SELECT p.*, EXISTS (SELECT 1 FROM program_enrollments e WHERE e.program_id = p.id AND e.user_id = $1) AS enrolled
+       FROM programs p WHERE p.status = 'published' ORDER BY p.start_at NULLS LAST`,
+    [req.user.id],
+  );
+  res.json({ programs: rows.map((p) => ({ ...programView(p), image_url: p.image_url, enrolled: p.enrolled, is_featured: p.is_featured })) });
+}));
+
+router.post('/programs/:id/enroll', ah(async (req, res) => {
+  const id = parse(uuid, req.params.id);
+  const { rows } = await query(`SELECT id FROM programs WHERE id = $1 AND status = 'published'`, [id]);
+  if (!rows.length) throw notFound('Program not found.');
+  await ensureEnrolled(req.user.id, id);
+  res.json({ enrolled: true });
+}));
+
+router.get('/programs/:id', ah(async (req, res) => {
+  const id = parse(uuid, req.params.id);
+  const { rows } = await query(`SELECT * FROM programs WHERE id = $1 AND status = 'published'`, [id]);
+  if (!rows.length) throw notFound('Program not found.');
+  res.json({ program: { ...programView(rows[0]), image_url: rows[0].image_url }, schedule: await programSchedule(id, req.access) });
+}));
+
+/** A single session. The meeting link is only returned to members allowed to join. */
+router.get('/sessions/:id', ah(async (req, res) => {
+  const id = parse(uuid, req.params.id);
+  const { rows } = await query(
+    `SELECT s.* FROM sessions s JOIN program_days d ON d.id = s.program_day_id JOIN programs p ON p.id = d.program_id
+      WHERE s.id = $1 AND s.is_published AND p.status = 'published'`,
+    [id],
+  );
+  const s = rows[0];
+  if (!s) throw notFound('Session not found.');
+  if (!req.access.can(s.min_tier, sessionPermission(s.min_tier))) {
+    throw forbidden(`This is a ${s.min_tier.toUpperCase()} session. Upgrade your membership to join.`);
+  }
+  res.json({ session: s });
+}));
+
+/** Video and recording library. Locked items are listed without their URLs. */
+router.get('/library', ah(async (req, res) => {
+  const ctx = req.access;
+  const [videos, recordings, progress] = await Promise.all([
+    query(
+      `SELECT v.id, v.title, v.description, v.video_url, v.thumbnail_url, v.link_url, v.link_label, v.category, v.min_tier, v.created_at,
+              v.program_day_id, d.day_number, d.title AS day_title
+         FROM videos v LEFT JOIN program_days d ON d.id = v.program_day_id
+        WHERE v.is_published AND v.slot IS NULL ORDER BY d.day_number NULLS LAST, v.sort_order, v.created_at`,
+    ),
+    query(
+      `SELECT r.id, r.title, r.description, r.video_url, r.thumbnail_url, r.category, r.min_tier, r.duration_minutes,
+              COALESCE(r.published_at, r.created_at) AS published_at, r.program_day_id, d.day_number, d.title AS day_title
+         FROM recordings r LEFT JOIN program_days d ON d.id = r.program_day_id
+        WHERE r.is_published ORDER BY d.day_number NULLS LAST, published_at DESC`,
+    ),
+    query('SELECT content_type, content_id, progress_pct, completed_at FROM learning_progress WHERE user_id = $1', [req.user.id]),
+  ]);
+  const prog = Object.fromEntries(progress.rows.map((p) => [`${p.content_type}:${p.content_id}`, p]));
+  const withProgress = (type) => (item) => ({ ...item, type, progress: prog[`${type}:${item.id}`] || null });
+  res.json({
+    videos: videos.rows.map((v) => mediaView(v, ctx, 'training_videos', 'video_url')).map(withProgress('video')),
+    recordings: recordings.rows.map((r) => mediaView(r, ctx, 'recordings', 'video_url')).map(withProgress('recording')),
+  });
+}));
+
+const progressSchema = z.object({
+  contentType: z.enum(['video', 'recording']),
+  contentId: uuid,
+  progressPct: z.number().int().min(0).max(100),
+});
+
+router.post('/progress', ah(async (req, res) => {
+  const data = parse(progressSchema, req.body);
+  const table = data.contentType === 'video' ? 'videos' : 'recordings';
+  const { rows } = await query(`SELECT min_tier FROM ${table} WHERE id = $1 AND is_published`, [data.contentId]);
+  if (!rows.length) throw notFound();
+  if (!req.access.can(rows[0].min_tier, data.contentType === 'video' ? 'training_videos' : 'recordings')) throw forbidden();
+  const { rows: saved } = await query(
+    `INSERT INTO learning_progress (user_id, content_type, content_id, progress_pct, completed_at, updated_at)
+     VALUES ($1, $2, $3, $4, CASE WHEN $4 >= 90 THEN now() END, now())
+     ON CONFLICT (user_id, content_type, content_id) DO UPDATE
+       SET progress_pct = GREATEST(learning_progress.progress_pct, EXCLUDED.progress_pct),
+           completed_at = COALESCE(learning_progress.completed_at, EXCLUDED.completed_at), updated_at = now()
+     RETURNING *`,
+    [req.user.id, data.contentType, data.contentId, data.progressPct],
+  );
+  res.json({ progress: saved[0] });
+}));
+
+router.get('/resources', ah(async (req, res) => {
+  const { rows } = await query(
+    `SELECT x.id, x.title, x.description, x.file_url, x.file_type, x.min_tier, x.created_at, d.day_number, d.title AS day_title
+       FROM resources x LEFT JOIN program_days d ON d.id = x.program_day_id
+      WHERE x.is_published ORDER BY d.day_number NULLS LAST, x.created_at DESC`,
+  );
+  res.json({ resources: rows.map((r) => mediaView(r, req.access, 'resources', 'file_url')) });
+}));
+
+router.get('/assignments', ah(async (req, res) => {
+  const ctx = req.access;
+  const { rows } = await query(
+    `SELECT a.id, a.title, a.instructions, a.due_at, a.min_tier, d.day_number, d.title AS day_title,
+            s.id AS submission_id, s.content AS submission_content, s.link_url AS submission_link,
+            s.status AS submission_status, s.feedback, s.submitted_at
+       FROM assignments a
+       LEFT JOIN program_days d ON d.id = a.program_day_id
+       LEFT JOIN assignment_submissions s ON s.assignment_id = a.id AND s.user_id = $1
+      WHERE a.is_published ORDER BY d.day_number NULLS LAST, a.due_at NULLS LAST`,
+    [req.user.id],
+  );
+  res.json({
+    canSubmit: ctx.has('assignments') && (await isFeatureEnabled('assignment_submissions')),
+    assignments: rows.map((a) => {
+      const allowed = ctx.can(a.min_tier, 'assignments');
+      // Locked assignments show the title only, not the instructions.
+      return allowed ? { ...a, locked: false } : { id: a.id, title: a.title, min_tier: a.min_tier, day_number: a.day_number, day_title: a.day_title, locked: true };
+    }),
+  });
+}));
+
+const submissionSchema = z.object({
+  content: z.string().trim().max(10_000).optional().default(''),
+  linkUrl: optUrl,
+}).refine((d) => d.content || d.linkUrl, { message: 'Write your answer or add a link.' });
+
+router.post('/assignments/:id/submit', ah(async (req, res) => {
+  const id = parse(uuid, req.params.id);
+  const data = parse(submissionSchema, req.body);
+  if (!(await isFeatureEnabled('assignment_submissions'))) throw forbidden('Assignment submissions are closed.');
+  const { rows } = await query('SELECT min_tier FROM assignments WHERE id = $1 AND is_published', [id]);
+  if (!rows.length) throw notFound('Assignment not found.');
+  if (!req.access.can(rows[0].min_tier, 'assignments')) throw forbidden('Upgrade to submit practical assignments.');
+  const { rows: saved } = await query(
+    `INSERT INTO assignment_submissions (assignment_id, user_id, content, link_url)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (assignment_id, user_id) DO UPDATE
+       SET content = EXCLUDED.content, link_url = EXCLUDED.link_url, status = 'submitted', submitted_at = now()
+     RETURNING *`,
+    [id, req.user.id, data.content, data.linkUrl],
+  );
+  res.status(201).json({ submission: saved[0] });
+}));
+
+router.get('/questions', ah(async (req, res) => {
+  const { rows } = await query(
+    `SELECT q.id, q.question, q.answer, q.answered_at, q.created_at, s.title AS session_title
+       FROM member_questions q LEFT JOIN sessions s ON s.id = q.session_id
+      WHERE q.user_id = $1 ORDER BY q.created_at DESC`,
+    [req.user.id],
+  );
+  res.json({
+    canAsk: req.access.has('ask_questions') && (await isFeatureEnabled('member_questions')),
+    questions: rows,
+  });
+}));
+
+router.post('/questions', ah(async (req, res) => {
+  const data = parse(z.object({
+    question: z.string().trim().min(5, 'Please write your question').max(2000),
+    sessionId: z.union([uuid, z.literal(''), z.null()]).optional(),
+  }), req.body);
+  if (!(await isFeatureEnabled('member_questions'))) throw forbidden('Questions are closed at the moment.');
+  if (!req.access.has('ask_questions')) throw forbidden('Asking the team questions is a VIP benefit. Upgrade to ask.');
+  const { rows } = await query(
+    'INSERT INTO member_questions (user_id, session_id, question) VALUES ($1, $2, $3) RETURNING *',
+    [req.user.id, data.sessionId || null, data.question],
+  );
+  res.status(201).json({ question: rows[0] });
+}));
+
+router.get('/notifications', ah(async (req, res) => {
+  const { rows } = await query(
+    `SELECT n.id, n.title, n.body, n.category, n.link_url, n.sent_at, un.read_at
+       FROM user_notifications un JOIN notifications n ON n.id = un.notification_id
+      WHERE un.user_id = $1 ORDER BY n.sent_at DESC NULLS LAST LIMIT 100`,
+    [req.user.id],
+  );
+  res.json({
+    notifications: rows.map((n) => ({ ...n, title: personalize(n.title, req.user), body: personalize(n.body, req.user) })),
+  });
+}));
+
+router.post('/notifications/read-all', ah(async (req, res) => {
+  await query('UPDATE user_notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL', [req.user.id]);
+  res.json({ ok: true });
+}));
+
+router.post('/notifications/:id/read', ah(async (req, res) => {
+  const id = parse(uuid, req.params.id);
+  await query(
+    'UPDATE user_notifications SET read_at = COALESCE(read_at, now()) WHERE user_id = $1 AND notification_id = $2',
+    [req.user.id, id],
+  );
+  res.json({ ok: true });
+}));
+
+/** Community links, filtered on the server by verified membership. */
+router.get('/community', ah(async (req, res) => {
+  res.json({ community: await communityFor(req.access) });
+}));
+
+router.get('/countdown', ah(async (_req, res) => {
+  const p = await featuredProgram();
+  res.json({
+    program: p && p.status === 'published' ? { id: p.id, title: p.title, start_at: p.start_at, end_at: p.end_at, phase: programPhase(p) } : null,
+    serverTime: new Date().toISOString(),
+  });
+}));
+
+// ---------------------------------------------------------------- Scheduled video lessons
+// Lists never contain a playable URL. The URL is only returned by /play, after every check passes.
+
+router.get('/content', ah(async (req, res) => {
+  const rows = await videosForMember(req.user, req.access.tier);
+  const series = new Map();
+  for (const v of rows) {
+    if (!v.series_id) continue;
+    const s = series.get(v.series_id) || { id: v.series_id, title: v.series_title, paused: v.series_status === 'paused', lessons: 0, available: 0, completed: 0 };
+    s.lessons++;
+    if (v.phase === 'available') s.available++;
+    if (v.completed_at) s.completed++;
+    series.set(v.series_id, s);
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json({ serverTime: new Date().toISOString(), items: rows.map(memberView), series: [...series.values()] });
+}));
+
+async function loadForMember(req) {
+  const [v] = await videosForMember(req.user, req.access.tier, { videoId: parse(uuid, req.params.id) });
+  // Content not meant for this member is reported as not found, so its existence is not revealed.
+  if (!v) throw notFound('This content was not found.');
+  return v;
+}
+
+router.get('/content/:id/play', ah(async (req, res) => {
+  let v = await loadForMember(req);
+  if (v.phase !== 'available') {
+    throw new HttpError(v.phase === 'expired' ? 410 : 403, PHASE_MESSAGES[v.phase] || 'This content is not available.', { phase: v.phase });
+  }
+  const playback = await playbackFor(v.id);
+  if (!playback) throw notFound('This video file is missing. Please contact support.');
+  if (req.user.role !== 'super_admin') {
+    await recordOpen(v.id, req.user.id, req.access.tier, playback.kind === 'external' ? 'external' : 'player');
+    [v] = await videosForMember(req.user, req.access.tier, { videoId: v.id });
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json({ playback, video: memberView(v) });
+}));
+
+router.post('/content/:id/progress', ah(async (req, res) => {
+  const { progressPct } = parse(z.object({ progressPct: z.number().int().min(0).max(100) }), req.body);
+  const v = await loadForMember(req);
+  if (v.phase !== 'available') throw new HttpError(v.phase === 'expired' ? 410 : 403, PHASE_MESSAGES[v.phase] || 'This content is not available.');
+  res.json({ progress: await recordProgress(v.id, req.user.id, progressPct) });
+}));
+
+export default router;

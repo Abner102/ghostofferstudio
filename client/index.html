@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Installable web app: on iPhone/iPad, web push works only for sites added to the Home Screen. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="Ghost Offers Partner, powered by EasySalesExport: AI business empowerment and practical training for entrepreneurs and business owners." />
+    <meta name="theme-color" content="#0b1530" />
+    <meta property="og:title" content="Ghost Offers Partner | Powered by EasySalesExport" />
+    <meta property="og:description" content="AI business empowerment and practical training for entrepreneurs and business owners." />
+    <meta property="og:type" content="website" />
+    <!-- Start connecting to the API and image servers while the page is still loading. -->
+    <link rel="preconnect" href="%VITE_API_URL%" crossorigin />
+    <link rel="preconnect" href="https://res.cloudinary.com" crossorigin />
+    <title>Ghost Offers Partner | Powered by EasySalesExport</title>
+    <style>
+      /* Loading screen: shown instantly, before the app's code has downloaded (removed by src/lib/splash.js). */
+      #splash {
+        position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+        background: radial-gradient(1200px 600px at 20% 10%, rgba(227, 179, 65, .18), transparent 60%),
+                    radial-gradient(900px 500px at 90% 90%, rgba(29, 78, 216, .28), transparent 60%), #0b1530;
+        transition: opacity .45s ease, visibility .45s ease; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      #splash.hide { opacity: 0; visibility: hidden; }
+      #splash .logo { position: relative; width: 84px; height: 84px; }
+      #splash .logo img { width: 84px; height: 84px; border-radius: 22px; animation: splash-float 2.4s ease-in-out infinite; box-shadow: 0 18px 50px rgba(227, 179, 65, .25); }
+      #splash .ring { position: absolute; inset: -12px; border-radius: 30px; border: 2px solid rgba(227, 179, 65, .55); animation: splash-ring 2.4s ease-out infinite; }
+      #splash .name { color: #fff; font-weight: 800; letter-spacing: .14em; font-size: 15px; text-align: center; }
+      #splash .name small { display: block; margin-top: 4px; color: #ecc54a; font-size: 10px; letter-spacing: .22em; font-weight: 600; }
+      #splash .bar { width: 160px; height: 4px; border-radius: 4px; overflow: hidden; background: rgba(255, 255, 255, .12); }
+      #splash .bar::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #f4dc85, #e3b341, #c99a1a); animation: splash-bar 1.2s ease-in-out infinite; }
+      @keyframes splash-float { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
+      @keyframes splash-ring { 0% { transform: scale(.9); opacity: .9 } 100% { transform: scale(1.25); opacity: 0 } }
+      @keyframes splash-bar { 0% { transform: translateX(-110%) } 100% { transform: translateX(260%) } }
+      @media (prefers-reduced-motion: reduce) { #splash * { animation: none !important; } }
+    </style>
+  </head>
+  <body>
+    <div id="splash" role="status" aria-label="Loading">
+      <div class="logo"><span class="ring"></span><img src="/favicon.svg" alt="" /></div>
+      <div class="name">GHOST OFFERS PARTNER<small>POWERED BY EASYSALESEXPORT</small></div>
+      <div class="bar"></div>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
