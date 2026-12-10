@@ -4,6 +4,9 @@ import helmet from 'helmet';
 import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { query } from './db/pool.js';
 import { errorHandler, notFound } from './utils/http.js';
@@ -23,7 +26,8 @@ export function createApp() {
   app.set('trust proxy', 1); // Render sits behind a proxy
   app.disable('x-powered-by');
 
-  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  // No CSP: the website loads Cloudinary media, OneSignal and Paystack from other domains (as it did on Vercel).
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' }, contentSecurityPolicy: false }));
   // Gzip JSON responses (the site payload shrinks to a fraction of its size on slow phone networks).
   app.use(compression({ threshold: 1024 }));
   app.use(cors({
@@ -94,7 +98,36 @@ export function createApp() {
   app.use('/api/push', pushRoutes);
 
   app.use('/api', (_req, _res, next) => next(notFound('API route not found.')));
-  app.get('/', (_req, res) => res.json({ name: 'Ghost Offers Partner API', status: 'ok' }));
+  serveWebsite(app);
   app.use(errorHandler);
   return app;
+}
+
+// The built website (client/dist). When it exists, this one service hosts both the website and the API.
+const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../client/dist');
+
+function serveWebsite(app) {
+  const indexFile = path.join(webDist, 'index.html');
+  if (!fs.existsSync(indexFile)) {
+    app.get('/', (_req, res) => res.json({ name: 'Ghost Offers Partner API', status: 'ok' }));
+    return;
+  }
+  app.use(express.static(webDist, {
+    index: false,
+    setHeaders(res, filePath) {
+      const rel = path.relative(webDist, filePath).split(path.sep).join('/');
+      if (rel.startsWith('assets/')) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      else if (rel.startsWith('push/onesignal/')) res.setHeader('Cache-Control', 'no-cache');
+      else if (rel === 'manifest.webmanifest') {
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Content-Type', 'application/manifest+json');
+      }
+    },
+  }));
+  // Every other page is handled by the React router.
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/assets/')) return next();
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(indexFile);
+  });
 }

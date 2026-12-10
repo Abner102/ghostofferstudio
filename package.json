@@ -2,7 +2,12 @@
   "name": "ghost-offers-partner",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=18.18"
+  },
   "scripts": {
-    "dev": "node dev.js"
+    "dev": "node dev.js",
+    "build": "npm ci --prefix client --include=dev && npm run build --prefix client && npm ci --prefix server --omit=dev",
+    "start": "npm start --prefix server"
   }
 }

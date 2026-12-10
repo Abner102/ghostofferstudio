@@ -1,4 +1,6 @@
-export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/$/, '');
+// In development the API runs on its own port. In a production build with no VITE_API_URL, the API serves
+// this site itself, so requests go to the same address ('' = same origin).
+export const API_URL = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:4000' : '')).replace(/\/$/, '');
 
 const TOKEN_KEY = 'gop_token';
 export const getToken = () => localStorage.getItem(TOKEN_KEY);

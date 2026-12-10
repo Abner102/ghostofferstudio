@@ -1,4 +1,4 @@
-# Render Blueprint for the Ghost Offers Partner API.
+# Render Blueprint for Ghost Offers Partner: one web service hosts the website (client) and the API (server).
 # Render -> New -> Blueprint -> pick this repository. Fill in the secret values when asked.
 services:
   - type: web
@@ -7,8 +7,8 @@ services:
     # Frankfurt is the Render region closest to the Supabase database (eu-west-1, Ireland).
     # Every database query crosses this distance, so keep the API and database close together.
     region: frankfurt
-    rootDir: server
-    buildCommand: npm ci --omit=dev
+    # Repository root: the build compiles client/ into client/dist, which the server then serves.
+    buildCommand: npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
@@ -48,3 +48,10 @@ services:
         value: "3000"
       - key: CRON_SECRET
         generateValue: true
+      - key: ONESIGNAL_APP_ID
+        sync: false
+      - key: ONESIGNAL_REST_API_KEY
+        sync: false
+      # Read while the website is built (public App ID, same value as ONESIGNAL_APP_ID).
+      - key: VITE_ONESIGNAL_APP_ID
+        sync: false
