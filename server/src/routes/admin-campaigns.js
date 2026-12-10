@@ -7,6 +7,7 @@ import { ah, badRequest, conflict, notFound, parse } from '../utils/http.js';
 import { optText, optUrl, uuid } from '../utils/validators.js';
 import { audit } from '../services/audit.js';
 import { isFeatureEnabled } from '../services/settings.js';
+import { explainEmailError } from '../services/email.js';
 import {
   AUDIENCES, EMAIL_RE, EXCLUSION_LABELS, audienceOverview, buildAudience, campaignProvider, campaignSetupProblems,
   kickQueue, quotaStatus, renderCampaign, sanitizeCampaignHtml, sendCampaignEmail, startCampaign, suppress,
@@ -285,7 +286,7 @@ router.get('/campaigns/reports', ah(async (_req, res) => {
     byStatus: Object.fromEntries(byStatus.map((r) => [r.status, r.n])),
     byDelivery: Object.fromEntries(byDelivery.map((r) => [r.status, r.n])),
     campaigns,
-    problems,
+    problems: problems.map((p) => ({ ...p, error: explainEmailError(p.error), error_detail: p.error })),
     webhookConfigured: Boolean(config.resend.webhookSecret),
   });
 }));
@@ -346,7 +347,7 @@ router.post('/campaigns/test', ah(async (req, res) => {
     [isSelf ? req.user.id : null, to, `[TEST] ${d.subject}`, result.ok ? 'sent' : 'failed', result.ok ? null : result.error, result.id || null, req.user.id],
   ).catch(() => {});
   await audit(req, 'campaign.test_sent', 'email', to, { ok: result.ok });
-  if (!result.ok) throw badRequest(`The test email was not accepted: ${result.error}`);
+  if (!result.ok) throw badRequest(`The test email was not accepted. ${explainEmailError(result.error)}`);
   res.json({ ok: true, to, messageId: result.id || null, provider: campaignProvider(), message: `Resend accepted the email for ${to}. It is only delivered once it arrives: check the inbox and the spam folder.` });
 }));
 
@@ -402,7 +403,7 @@ router.get('/campaigns/:id/recipients', ah(async (req, res) => {
     ),
     query(`SELECT count(*)::int AS n FROM email_campaign_recipients WHERE ${w}`, params),
   ]);
-  res.json({ items: rows, total: t.n, page, limit });
+  res.json({ items: rows.map((r) => ({ ...r, error: explainEmailError(r.error), error_detail: r.error })), total: t.n, page, limit });
 }));
 
 router.post('/campaigns', ah(async (req, res) => {

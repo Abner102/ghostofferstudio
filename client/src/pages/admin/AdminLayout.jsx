@@ -3,13 +3,20 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   BarChart3, Bell, CalendarRange, Clapperboard, Layers, LayoutGrid, PieChart, PlusSquare, ClipboardList, CreditCard, Crown, Eye, Film, FolderOpen,
   History, ImageIcon, Inbox, Megaphone, PenSquare, ShieldOff, Activity, LayoutTemplate, LogOut, Mail, Menu, MessageCircle, MessageCircleQuestion, Plug, ToggleRight,
-  Newspaper, Users, Video, X,
+  Newspaper, Send, Users, Video, X,
 } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import { Logo, PageLoader } from '../../components/ui';
 
 const GROUPS = [
   ['Overview', [['/admin', 'Dashboard', BarChart3, true]]],
+  ['Messages', [
+    ['/admin/messages', 'Send a message', Send],
+    ['/admin/announcements', 'Announcements', Newspaper],
+    ['/admin/notifications', 'Push notifications', Bell],
+    ['/admin/campaigns/history', 'Sent emails', Inbox],
+    ['/admin/email-logs', 'Email log', Mail],
+  ]],
   ['Members', [
     ['/admin/members', 'Members', Users],
     ['/admin/payments', 'Payments', CreditCard],
@@ -35,17 +42,11 @@ const GROUPS = [
     ['/admin/content-videos/series', 'Video series', Layers],
     ['/admin/content-videos/analytics', 'Video analytics', PieChart],
   ]],
-  ['Email Campaign Manager', [
-    ['/admin/campaigns', 'Campaign overview', Megaphone, true],
-    ['/admin/campaigns/new', 'Create campaign', PenSquare],
-    ['/admin/campaigns/audience', 'Audience management', ShieldOff],
-    ['/admin/campaigns/history', 'Campaign history', Inbox],
+  ['Email tools', [
+    ['/admin/campaigns', 'Email overview', Megaphone, true],
+    ['/admin/campaigns/new', 'Write an email', PenSquare],
+    ['/admin/campaigns/audience', 'Unsubscribes & blocks', ShieldOff],
     ['/admin/campaigns/reports', 'Delivery reports', Activity],
-  ]],
-  ['Communication', [
-    ['/admin/announcements', 'Announcements', Newspaper],
-    ['/admin/notifications', 'Notifications', Bell],
-    ['/admin/email-logs', 'Email delivery log', Mail],
   ]],
   ['System', [
     ['/admin/features', 'Feature controls', ToggleRight],

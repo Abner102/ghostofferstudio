@@ -155,7 +155,11 @@ export function CampaignComposer() {
   const { id } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
-  const [form, setForm] = useState(id ? null : BLANK);
+  const [form, setForm] = useState(() => {
+    if (id) return null;
+    const to = new URLSearchParams(window.location.search).get('to');
+    return AUDIENCE_OPTIONS.some(([k]) => k === to) ? { ...BLANK, audiences: [to] } : BLANK;
+  });
   const [campaignId, setCampaignId] = useState(id || null);
   const [status, setStatus] = useState('draft');
   const [loadError, setLoadError] = useState(null);

@@ -1177,7 +1177,8 @@ console.log('Email campaigns (Resend)');
     const failed = (await api('GET', `/api/admin/campaigns/${bulkId}/recipients?status=failed`, { token: admin })).body.items;
     assert.equal(failed.length, 1);
     assert.equal(failed[0].email, 'bounce.perm@example.org');
-    assert.match(failed[0].error, /550/);
+    assert.match(failed[0].error_detail, /550/);
+    assert.match(failed[0].error, /not valid/, 'shown in plain words');
   });
 
   await test('Resend webhook: signature required, replays and duplicates ignored, delivery tracked, bounces suppressed', async () => {
@@ -1327,7 +1328,7 @@ console.log('Email campaigns (Resend)');
     await tick();
     let c = await detail(id);
     assert.equal(c.status, 'quota_wait');
-    assert.match(c.pause_reason, /Resend refused more emails/);
+    assert.match(c.pause_reason, /sending limit is reached/);
     assert.equal(c.failed, 0);
     assert.equal(c.pending, 1);
     resend.state.quota = false;
@@ -1446,7 +1447,8 @@ console.log('Email campaigns (Resend)');
     assert.equal(row.sent_by, 'Super Admin');
     const failed = await get('status=failed&search=bounce.perm');
     assert.ok(failed.items.length >= 1 && failed.items.every((x) => x.status === 'failed'));
-    assert.match(failed.items[0].error, /422/);
+    assert.match(failed.items[0].error_detail, /422/);
+    assert.doesNotMatch(failed.items[0].error, /validation_error/, 'shown in plain words');
     const bounced = await get('status=bounced');
     assert.ok(bounced.items.some((x) => x.email === 'friend@example.org'));
     const delivered = await get('status=delivered');
@@ -1491,6 +1493,34 @@ console.log('Email campaigns (Resend)');
     expectStatus(all, 200);
     assert.ok(all.body.campaignQueued >= 1);
     await tick();
+  });
+
+  await test('delivery log delete and clear: removes chosen rows, keeps emails still sending', async () => {
+    const t = await api('POST', '/api/admin/email/test', { token: admin, body: { to: 'delete.me@example.org' } });
+    expectStatus(t, 200);
+    const logId = t.body.log.id;
+    const { rows: [pending] } = await pool.query(
+      `UPDATE email_campaign_recipients SET status = 'pending' WHERE id = (SELECT id FROM email_campaign_recipients WHERE status = 'sent' LIMIT 1) RETURNING id`,
+    );
+    const member = (await api('POST', '/api/auth/login', { body: { email: 'ada@example.com', password: 'Password123' } })).body.token;
+    assert.ok(member);
+    expectStatus(await api('POST', '/api/admin/email-logs/delete', { token: member, body: { items: [{ source: 'log', id: logId }] } }), 403);
+    const r = await api('POST', '/api/admin/email-logs/delete', {
+      token: admin, body: { items: [{ source: 'log', id: logId }, { source: 'campaign', id: pending.id }] },
+    });
+    expectStatus(r, 200);
+    assert.equal(r.body.deleted, 1);
+    assert.equal(r.body.skipped, 1, 'an email still sending is kept');
+    assert.equal((await pool.query('SELECT 1 FROM email_logs WHERE id = $1', [logId])).rowCount, 0);
+    assert.equal((await pool.query('SELECT 1 FROM email_campaign_recipients WHERE id = $1', [pending.id])).rowCount, 1);
+    await pool.query(`UPDATE email_campaign_recipients SET status = 'sent' WHERE id = $1`, [pending.id]);
+    const failedBefore = (await api('GET', '/api/admin/email-logs?status=failed', { token: admin })).body.counts.failed || 0;
+    assert.ok(failedBefore > 0);
+    const c = await api('POST', '/api/admin/email-logs/clear', { token: admin, body: { status: 'failed' } });
+    expectStatus(c, 200);
+    const after = (await api('GET', '/api/admin/email-logs', { token: admin })).body;
+    assert.equal(after.counts.failed || 0, 0);
+    assert.ok((after.counts.sent || 0) + (after.counts.delivered || 0) > 0, 'only failed rows were cleared');
   });
 
   // ============================================================ Announcements

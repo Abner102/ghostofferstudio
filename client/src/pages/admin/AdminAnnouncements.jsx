@@ -76,6 +76,13 @@ export default function AdminAnnouncements() {
       setEditing({ id: a.id, form: fromAnnouncement(r.announcement), emailed: Boolean(r.announcement.email_campaign_id) });
     } catch (err) { toast(err.message, 'error'); }
   };
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('new') !== '1') return;
+    const to = q.get('to');
+    setEditing({ form: { ...BLANK, audiences: AUDIENCES.some(([k]) => k === to) ? [to] : [] } });
+    window.history.replaceState(null, '', window.location.pathname);
+  }, []);
   const counts = data?.counts || {};
   const pages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
 

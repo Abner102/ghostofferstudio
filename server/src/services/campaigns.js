@@ -5,7 +5,7 @@ import sanitizeHtml from 'sanitize-html';
 import { config } from '../config.js';
 import { query, withTransaction } from '../db/pool.js';
 import { isFeatureEnabled } from './settings.js';
-import { deliver, missingEmailSettings } from './email.js';
+import { deliver, explainEmailError, missingEmailSettings } from './email.js';
 
 // everyone = every registered account; free/vip/vvip = members at that level (active membership);
 // active = members whose membership is active; incomplete = members who have not finished registration.
@@ -548,9 +548,9 @@ export async function processCampaigns() {
       }
       if (stop?.quota) {
         providerPausedUntil = Date.now() + PROVIDER_PAUSE_MS;
-        await setCampaignStatus(c.id, 'quota_wait', `Resend refused more emails for now (${stop.error}). Sending tries again automatically in 15 minutes.`);
+        await setCampaignStatus(c.id, 'quota_wait', `Resend's sending limit is reached for now. Sending tries again automatically in 15 minutes.`);
       } else if (stop?.configError) {
-        await setCampaignStatus(c.id, 'paused', `Resend refused the API key or sender: ${stop.error}. Check RESEND_API_KEY and that the EMAIL_FROM domain is verified, then resume.`);
+        await setCampaignStatus(c.id, 'paused', `Sending stopped: ${explainEmailError(stop.error)} Fix it, then press Resume.`);
       } else {
         await finishIfDone(c.id);
       }

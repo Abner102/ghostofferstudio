@@ -51,6 +51,7 @@ const system = () => import('./pages/admin/AdminSystem');
 const campaigns = () => import('./pages/admin/AdminCampaigns');
 const contentVideos = () => import('./pages/admin/AdminVideos');
 const AdminAnnouncements = lazy(() => import('./pages/admin/AdminAnnouncements'));
+const AdminMessages = lazy(() => import('./pages/admin/AdminMessages'));
 const AdminFeatureCards = lazy(() => import('./pages/admin/AdminFeatureCards'));
 const pick = (loader, name) => lazy(() => loader().then((m) => ({ default: m[name] })));
 const A = {
@@ -144,6 +145,7 @@ export default function App() {
           <Route path="content" element={<A.Content />} />
           <Route path="media" element={<A.MediaLibrary />} />
           <Route path="community" element={<A.Community />} />
+          <Route path="messages" element={<AdminMessages />} />
           <Route path="announcements" element={<AdminAnnouncements />} />
           <Route path="notifications" element={<A.Notifications />} />
           <Route path="email-logs" element={<A.EmailLogs />} />

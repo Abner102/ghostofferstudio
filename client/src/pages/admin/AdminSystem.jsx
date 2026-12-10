@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, BellRing, CheckCircle2, Copy, Mail, Play, Plus, RotateCcw, Search, Send, XCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { BarChart3, BellRing, CheckCircle2, Copy, Mail, Play, Plus, RotateCcw, Search, Send, Trash2, XCircle } from 'lucide-react';
 import PushSettings from '../../components/PushSettings';
 import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
@@ -54,6 +55,10 @@ function PushStatus() {
   );
 }
 
+const newNotification = (to) => ({
+  title: '', body: '', audience: AUDIENCES.some(([k]) => k === to) ? to : 'all', category: 'announcement', send_email: false, scheduled_for: null,
+  link_url: '/dashboard', program_id: '', send_push: true, push_category: '', image_url: '', push_include_visitors: false,
+});
 const AUDIENCES = [['all', 'All members'], ['free', 'Free members'], ['vip', 'VIP members only'], ['vip_and_above', 'VIP and VVIP'], ['vvip', 'VVIP only']];
 
 // ---------------------------------------------------------------- Notifications
@@ -66,6 +71,13 @@ export function Notifications() {
   const [rule, setRule] = useState(null);
   const [busy, setBusy] = useState(null);
   const toast = useToast();
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('new') !== '1') return;
+    setForm(newNotification(q.get('to')));
+    window.history.replaceState(null, '', window.location.pathname);
+  }, []);
 
   const [stats, setStats] = useState({});
   const send = async (e) => {
@@ -148,10 +160,10 @@ export function Notifications() {
 
   return (
     <div className="space-y-10">
-      <AdminTitle title="Notifications" subtitle="Website notifications, push notifications and emails. Announcements can be sent now or scheduled."
+      <AdminTitle title="Push notifications" subtitle="Short messages that pop up on members' phones and computers, and in their dashboard bell. Send now or schedule."
         actions={<>
           <button className="btn btn-outline" disabled={busy === 'run'} onClick={runNow}>{busy === 'run' ? <Spinner className="h-4 w-4" /> : <Play className="h-4 w-4" />} Run reminders now</button>
-          <button className="btn btn-green" onClick={() => setForm({ title: '', body: '', audience: 'all', category: 'announcement', send_email: true, scheduled_for: null, link_url: '/dashboard', program_id: '', send_push: true, push_category: '', image_url: '', push_include_visitors: false })}><Plus className="h-4 w-4" /> New announcement</button>
+          <button className="btn btn-green" onClick={() => setForm(newNotification())}><Plus className="h-4 w-4" /> New notification</button>
         </>} />
 
       <PushStatus />
@@ -278,11 +290,12 @@ const LOG_TONES = {
 };
 const SOURCE_LABELS = { log: 'Account / system', campaign: 'Campaign', announcement: 'Announcement', scheduled: 'Scheduled campaign' };
 
-/** Resend connection status with a check and a test email. Never shows the API key. */
+/** Email setup: Resend connection status, a connection check and a test email. Folded away once everything works. */
 function ResendStatus({ onSent }) {
   const { data, loading, error, reload } = useApi(() => api('/admin/email/status'));
   const [busy, setBusy] = useState(null);
   const [to, setTo] = useState('');
+  const [open, setOpen] = useState(null);
   const toast = useToast();
   const check = async () => {
     setBusy('check');
@@ -295,39 +308,60 @@ function ResendStatus({ onSent }) {
     setBusy('test');
     try {
       const r = await api('/admin/email/test', { method: 'POST', body: to.trim() ? { to: to.trim() } : {} });
-      toast(r.status === 'sent' ? 'Resend accepted the test email. Check the inbox (and spam folder) to confirm it arrived.' : `Test email ${r.status}: ${r.log?.error || ''}`, r.status === 'sent' ? 'success' : 'error');
+      toast(r.status === 'sent' ? 'Test email sent. Check the inbox (and the spam folder).' : (r.log?.error || `Test email ${r.status}.`), r.status === 'sent' ? 'success' : 'error');
       reload();
       onSent?.();
     } catch (err) { toast(err.message, 'error'); } finally { setBusy(null); }
   };
-  if (loading) return <div className="card mb-6 p-5"><Spinner /></div>;
+  if (loading) return <div className="card mb-6 p-4"><Spinner /></div>;
   if (error) return <div className="mb-6"><ErrorBox error={error} onRetry={reload} /></div>;
   const q = data.quota || {};
+  const healthy = data.configured && data.lastEmail?.status !== 'failed';
+  const expanded = open ?? !healthy;
   return (
-    <section className="card mb-6 space-y-3 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold text-slate-900">Resend status</h2>
-        <StatusPill status={data.configured ? 'active' : 'failed'} />
-      </div>
-      {data.testMode && <Notice tone="gold">Test mode (EMAIL_TRANSPORT=json): emails are recorded, not sent.</Notice>}
-      <div className="grid gap-2 text-sm sm:grid-cols-2">
-        <StatusLine ok={data.apiKeySet} label={data.apiKeySet ? 'API key is set on the server' : 'RESEND_API_KEY is missing'} />
-        <StatusLine ok={Boolean(data.from)} label={data.from ? `Sender: ${data.from}` : 'EMAIL_FROM is missing'} />
-        <StatusLine ok={data.webhookConfigured} label={data.webhookConfigured ? 'Delivery tracking (webhook) is on' : 'Delivery tracking is off: RESEND_WEBHOOK_SECRET not set'} />
-        <p className="text-sm text-slate-600">Last 24 h: {data.last24h?.sent ?? 0} accepted, {data.last24h?.failed ?? 0} failed account emails.
-          {q.dailyLimit ? ` Today ${q.usedToday} of ${q.dailyLimit}.` : ''}</p>
-      </div>
-      {!data.webhookConfigured && <CopyRow label="Webhook endpoint (Resend → Webhooks → Add endpoint)" value={data.webhookUrl} />}
-      {data.lastEmail?.status === 'failed' && <p className="text-xs text-red-600">Last email failed: {data.lastEmail.error}</p>}
-      <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
-        <button className="btn btn-outline" disabled={!!busy} onClick={check}>{busy === 'check' ? <Spinner className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />} Check Resend connection</button>
-        <input type="email" className="input w-64" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Test address (empty = me)" aria-label="Test address" />
-        <button className="btn btn-outline" disabled={!!busy} onClick={test}>{busy === 'test' ? <Spinner className="h-4 w-4" /> : <Mail className="h-4 w-4" />} Send test email</button>
-      </div>
-      <p className="text-xs text-slate-500">"Accepted" means Resend took the email. It counts as delivered only when Resend's webhook reports delivery.</p>
+    <section className="card mb-6 overflow-hidden">
+      <button type="button" className="flex w-full items-center justify-between gap-3 p-4 text-left" onClick={() => setOpen(!expanded)} aria-expanded={expanded}>
+        <span className="flex items-center gap-3">
+          <span className={`inline-flex h-9 w-9 items-center justify-center rounded-full ${healthy ? 'bg-green-50 text-green-600' : 'bg-red-50 text-red-600'}`}>
+            {healthy ? <CheckCircle2 className="h-5 w-5" /> : <XCircle className="h-5 w-5" />}
+          </span>
+          <span>
+            <span className="block font-semibold text-slate-900">{healthy ? 'Email is working' : data.configured ? 'The last email failed' : 'Email is not set up'}</span>
+            <span className="block text-xs text-slate-500">
+              {data.from ? `Sending as ${data.from}` : 'No sender address set'}{q.dailyLimit ? ` · ${q.usedToday} of ${q.dailyLimit} used today` : ''}
+            </span>
+          </span>
+        </span>
+        <span className="text-xs font-medium text-slate-500">{expanded ? 'Hide' : 'Settings & test'}</span>
+      </button>
+      {expanded && (
+        <div className="space-y-3 border-t border-slate-100 p-4">
+          {data.testMode && <Notice tone="gold">Test mode (EMAIL_TRANSPORT=json): emails are recorded, not sent.</Notice>}
+          {data.lastEmail?.status === 'failed' && <Notice tone="gold">{data.lastEmail.error}</Notice>}
+          <div className="grid gap-2 text-sm sm:grid-cols-2">
+            <StatusLine ok={data.apiKeySet} label={data.apiKeySet ? 'API key is set' : 'RESEND_API_KEY is missing in Render'} />
+            <StatusLine ok={Boolean(data.from)} label={data.from ? `Sender: ${data.from}` : 'EMAIL_FROM is missing in Render'} />
+            <StatusLine ok={data.webhookConfigured} label={data.webhookConfigured ? 'Delivery tracking is on' : 'Delivery tracking is off (optional)'} />
+            <p className="text-sm text-slate-600">Last 24 h: {data.last24h?.sent ?? 0} sent, {data.last24h?.failed ?? 0} failed.</p>
+          </div>
+          {!data.webhookConfigured && <CopyRow label="To track delivery: Resend → Webhooks → Add endpoint, then set RESEND_WEBHOOK_SECRET" value={data.webhookUrl} />}
+          <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
+            <button className="btn btn-outline btn-sm" disabled={!!busy} onClick={check}>{busy === 'check' ? <Spinner className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />} Check connection</button>
+            <input type="email" className="input w-64" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Test address (empty = me)" aria-label="Test address" />
+            <button className="btn btn-outline btn-sm" disabled={!!busy} onClick={test}>{busy === 'test' ? <Spinner className="h-4 w-4" /> : <Mail className="h-4 w-4" />} Send test email</button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
+
+const STATUS_TEXT = {
+  sent: 'Sent', delivered: 'Delivered', failed: 'Failed', bounced: 'Bounced', pending: 'Sending', scheduled: 'Scheduled', skipped: 'Not sent',
+};
+const CLEAR_OPTIONS = [['failed', 'Clear failed'], ['skipped', 'Clear not sent'], ['bounced', 'Clear bounced'], ['all', 'Clear entire log']];
+const deletable = (e) => e.source !== 'scheduled' && e.status !== 'pending';
+const keyOf = (e) => `${e.source}:${e.id}`;
 
 export function EmailLogs() {
   const [filters, setFilters] = useState({ status: '', source: '', search: '', page: 1 });
@@ -337,14 +371,17 @@ export function EmailLogs() {
     [filters],
   );
   const [busy, setBusy] = useState(null);
+  const [selected, setSelected] = useState(() => new Set());
+  const [details, setDetails] = useState(null);
   const toast = useToast();
   useEffect(() => {
     const t = setTimeout(() => setFilters((f) => (f.search === search ? f : { ...f, search, page: 1 })), 350);
     return () => clearTimeout(t);
   }, [search]);
+  useEffect(() => setSelected(new Set()), [data]);
 
   const retry = async (e) => {
-    setBusy(e.id);
+    setBusy(keyOf(e));
     try {
       const r = await api(`/admin/email-logs/${e.source}/${e.id}/retry`, { method: 'POST' });
       toast(r.message);
@@ -352,59 +389,125 @@ export function EmailLogs() {
     } catch (err) { toast(err.message, 'error'); } finally { setBusy(null); }
   };
   const retryAll = async () => {
-    if (!window.confirm('Retry every failed email that Resend never accepted? Emails already accepted are never sent again.')) return;
+    if (!window.confirm('Send every failed email again? Emails that already went out are never sent twice.')) return;
     setBusy('all');
     try {
       const r = await api('/admin/email-logs/retry-failed', { method: 'POST' });
-      toast(`Account emails: ${r.systemResent} of ${r.systemTried} sent. Campaign emails queued again: ${r.campaignQueued}.`);
+      toast(`${r.systemResent} of ${r.systemTried} account email(s) sent again, ${r.campaignQueued} campaign email(s) queued.`);
+      reload();
+    } catch (err) { toast(err.message, 'error'); } finally { setBusy(null); }
+  };
+  const remove = async (items) => {
+    if (!items.length) return;
+    if (!window.confirm(items.length === 1 ? 'Delete this entry from the log?' : `Delete ${items.length} entries from the log?`)) return;
+    setBusy('delete');
+    try {
+      const r = await api('/admin/email-logs/delete', { method: 'POST', body: { items: items.map(({ source, id }) => ({ source, id })) } });
+      toast(`${r.deleted} entr${r.deleted === 1 ? 'y' : 'ies'} deleted.${r.skipped ? ` ${r.skipped} still sending, kept.` : ''}`);
+      reload();
+    } catch (err) { toast(err.message, 'error'); } finally { setBusy(null); }
+  };
+  const clear = async (status) => {
+    if (!status) return;
+    const label = status === 'all' ? 'EVERY entry in the email log' : `every "${STATUS_TEXT[status]}" entry`;
+    if (!window.confirm(`Delete ${label}? This cannot be undone. Scheduled emails and emails still sending are kept.`)) return;
+    setBusy('clear');
+    try {
+      const r = await api('/admin/email-logs/clear', { method: 'POST', body: { status } });
+      toast(`${r.deleted} entr${r.deleted === 1 ? 'y' : 'ies'} deleted.`);
       reload();
     } catch (err) { toast(err.message, 'error'); } finally { setBusy(null); }
   };
 
+  const items = data?.items || [];
+  const selectable = items.filter(deletable);
+  const allChosen = selectable.length > 0 && selectable.every((e) => selected.has(keyOf(e)));
+  const toggle = (e) => setSelected((s) => { const n = new Set(s); n.has(keyOf(e)) ? n.delete(keyOf(e)) : n.add(keyOf(e)); return n; });
+  const toggleAll = () => setSelected(allChosen ? new Set() : new Set(selectable.map(keyOf)));
+  const chosen = items.filter((e) => selected.has(keyOf(e)));
+
   return (
     <div>
-      <AdminTitle title="Email delivery log" subtitle="Every email the platform sends: account emails, campaigns and announcements, with their result."
-        actions={<button className="btn btn-outline" disabled={!!busy} onClick={retryAll}>{busy === 'all' ? <Spinner className="h-4 w-4" /> : <RotateCcw className="h-4 w-4" />} Retry failed</button>} />
+      <AdminTitle title="Email log" subtitle="Every email the platform has sent and what happened to it."
+        actions={<>
+          <Link to="/admin/messages" className="btn btn-green"><Send className="h-4 w-4" /> Send a message</Link>
+          <button className="btn btn-outline" disabled={!!busy || !data?.counts?.failed} onClick={retryAll}>{busy === 'all' ? <Spinner className="h-4 w-4" /> : <RotateCcw className="h-4 w-4" />} Retry failed</button>
+          <select className="input w-auto" value="" disabled={!!busy} onChange={(e) => clear(e.target.value)} aria-label="Clear log">
+            <option value="">Clear log…</option>
+            {CLEAR_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </>} />
       <ResendStatus onSent={reload} />
       <div className="mb-3 flex flex-wrap gap-2">
         {LOG_FILTERS.map(([k, l]) => (
-          <button key={k} className={`btn btn-sm ${filters.status === k ? 'btn-blue' : 'btn-outline'}`} onClick={() => setFilters({ ...filters, status: k, page: 1 })}>
-            {l}{data?.counts && k && data.counts[k] ? <span className="ml-1 tabular-nums opacity-70">{data.counts[k]}</span> : null}
+          <button key={k} className={`btn btn-sm rounded-full ${filters.status === k ? 'btn-blue' : 'btn-outline'}`} onClick={() => setFilters({ ...filters, status: k, page: 1 })}>
+            {k ? STATUS_TEXT[k] : l}{data?.counts && k && data.counts[k] ? <span className="ml-1 tabular-nums opacity-70">{data.counts[k]}</span> : null}
           </button>
         ))}
       </div>
       <div className="mb-4 flex flex-wrap gap-2">
         <div className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
-          <input className="input pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search email, name, subject or campaign" />
+          <input className="input pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search email, name or subject" />
         </div>
         <select className="input w-auto" value={filters.source} onChange={(e) => setFilters({ ...filters, source: e.target.value, page: 1 })} aria-label="Type">
-          <option value="">All types</option><option value="log">Account / system</option><option value="campaign">Campaigns</option><option value="announcement">Announcements</option>
+          <option value="">All types</option><option value="log">Account emails</option><option value="campaign">Campaigns</option><option value="announcement">Announcements</option>
         </select>
       </div>
-      {loading ? <PageLoader /> : error ? <ErrorBox error={error} onRetry={reload} /> : data.items.length === 0 ? <EmptyState icon={Mail} title="No emails match" /> : (
+
+      {chosen.length > 0 && (
+        <div className="sticky top-2 z-10 mb-3 flex items-center justify-between gap-3 rounded-xl bg-slate-900 px-4 py-2.5 text-sm text-white shadow-lg">
+          <span>{chosen.length} selected</span>
+          <div className="flex gap-2">
+            <button className="rounded-lg px-3 py-1.5 text-slate-300 hover:bg-white/10" onClick={() => setSelected(new Set())}>Cancel</button>
+            <button className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 font-medium hover:bg-red-500" disabled={busy === 'delete'} onClick={() => remove(chosen)}>
+              {busy === 'delete' ? <Spinner className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />} Delete
+            </button>
+          </div>
+        </div>
+      )}
+
+      {loading ? <PageLoader /> : error ? <ErrorBox error={error} onRetry={reload} /> : items.length === 0 ? (
+        <EmptyState icon={Mail} title="No emails here" text={filters.status || filters.search ? 'Nothing matches these filters.' : 'Emails you send will appear here.'} />
+      ) : (
         <>
           <div className="card overflow-x-auto">
-            <table className="w-full min-w-[980px] text-sm">
-              <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr>
-                <th className="p-3">Date</th><th className="p-3">Recipient</th><th className="p-3">Group</th><th className="p-3">Subject / campaign</th>
-                <th className="p-3">Status</th><th className="p-3">Sent by</th><th className="p-3" />
+            <table className="w-full min-w-[900px] text-sm">
+              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr>
+                <th className="w-10 p-3"><input type="checkbox" checked={allChosen} onChange={toggleAll} disabled={!selectable.length} aria-label="Select all" /></th>
+                <th className="p-3">Recipient</th><th className="p-3">Email</th><th className="p-3">Status</th><th className="p-3">Date</th><th className="p-3" />
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {data.items.map((e) => (
-                  <tr key={`${e.source}-${e.id}`} className="align-top">
-                    <td className="whitespace-nowrap p-3 text-xs text-slate-500">{e.date ? formatDateTime(e.date) : '—'}</td>
-                    <td className="p-3"><p className="font-medium text-slate-900">{e.name || '—'}</p><p className="text-xs text-slate-500">{e.email}</p></td>
-                    <td className="p-3 text-xs capitalize text-slate-600">{e.membership ? e.membership.replace(/_/g, ' ') : '—'}</td>
-                    <td className="p-3"><p>{e.subject}</p><p className="text-[11px] text-slate-400">{SOURCE_LABELS[e.source]}{e.campaign ? ` · ${e.campaign}` : e.template ? ` · ${e.template.replace(/_/g, ' ')}` : ''}</p></td>
+                {items.map((e) => (
+                  <tr key={keyOf(e)} className={`align-top transition ${selected.has(keyOf(e)) ? 'bg-blue-50/60' : 'hover:bg-slate-50/70'}`}>
+                    <td className="p-3">{deletable(e) && <input type="checkbox" checked={selected.has(keyOf(e))} onChange={() => toggle(e)} aria-label="Select" />}</td>
                     <td className="p-3">
-                      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium capitalize ${LOG_TONES[e.status] || 'bg-slate-100 text-slate-600'}`}>{e.status}</span>
-                      {e.status === 'sent' && <p className="mt-1 text-[11px] text-slate-500">Accepted by Resend{e.delivery_status && e.delivery_status !== 'accepted' ? ` · ${e.delivery_status.replace(/_/g, ' ')}` : ', delivery not confirmed yet'}</p>}
-                      {e.error && <p className="mt-1 max-w-xs text-xs text-red-600">{e.error}</p>}
+                      <p className="font-medium text-slate-900">{e.name || e.email}</p>
+                      {e.name && <p className="text-xs text-slate-500">{e.email}</p>}
+                      {e.membership && <p className="mt-0.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">{e.membership.replace(/_/g, ' ')}</p>}
                     </td>
-                    <td className="p-3 text-xs text-slate-600">{e.sent_by || (e.source === 'log' ? 'System' : '—')}</td>
-                    <td className="p-3 text-right">
-                      {e.retryable && <button className="btn btn-outline btn-sm" disabled={!!busy} onClick={() => retry(e)}>{busy === e.id ? <Spinner className="h-4 w-4" /> : <RotateCcw className="h-4 w-4" />} Retry</button>}
+                    <td className="p-3">
+                      <p className="text-slate-800">{e.subject}</p>
+                      <p className="text-[11px] text-slate-400">{SOURCE_LABELS[e.source]}{e.campaign ? ` · ${e.campaign}` : ''}{e.sent_by ? ` · by ${e.sent_by}` : ''}</p>
+                    </td>
+                    <td className="max-w-xs p-3">
+                      <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${LOG_TONES[e.status] || 'bg-slate-100 text-slate-600'}`}>{STATUS_TEXT[e.status] || e.status}</span>
+                      {e.status === 'sent' && <p className="mt-1 text-[11px] text-slate-500">Accepted by Resend{e.delivery_status && e.delivery_status !== 'accepted' ? ` · ${e.delivery_status.replace(/_/g, ' ')}` : ''}</p>}
+                      {e.error && (
+                        <p className="mt-1.5 text-xs leading-snug text-red-600">
+                          {e.error}
+                          {e.error_detail && e.error_detail !== e.error && (
+                            <button className="ml-1 text-slate-400 underline hover:text-slate-600" onClick={() => setDetails(e)}>details</button>
+                          )}
+                        </p>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap p-3 text-xs text-slate-500">{e.date ? formatDateTime(e.date) : '—'}</td>
+                    <td className="whitespace-nowrap p-3 text-right">
+                      <div className="inline-flex gap-1">
+                        {e.retryable && <button className="btn btn-outline btn-sm" disabled={!!busy} onClick={() => retry(e)}>{busy === keyOf(e) ? <Spinner className="h-4 w-4" /> : <RotateCcw className="h-4 w-4" />} Retry</button>}
+                        {deletable(e) && <button className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" disabled={!!busy} onClick={() => remove([e])} aria-label="Delete" title="Delete"><Trash2 className="h-4 w-4" /></button>}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -420,6 +523,12 @@ export function EmailLogs() {
           </div>
         </>
       )}
+      <Modal open={!!details} onClose={() => setDetails(null)} title="Technical details">
+        {details && <>
+          <p className="text-sm text-slate-700">{details.error}</p>
+          <pre className="mt-3 whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-xs text-slate-600">{details.error_detail}</pre>
+        </>}
+      </Modal>
     </div>
   );
 }

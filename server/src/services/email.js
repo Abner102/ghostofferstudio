@@ -25,6 +25,34 @@ function hideSecrets(text) {
   return msg.slice(0, 500);
 }
 
+/**
+ * Turns a stored technical email error (e.g. "Resend 403 validation_error: ...") into a short sentence an
+ * admin can act on. The original text is kept in the database and can still be shown as the detail.
+ */
+export function explainEmailError(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  const t = text.toLowerCase();
+  const domain = senderAddress().split('@')[1] || 'your domain';
+  if (/smtp_user|smtp_pass/.test(t)) return 'Not sent: email was not set up on the server yet when this was sent. Retry it now that email works.';
+  if (/not configured on the server/.test(t)) {
+    return `Not sent: email is not set up on the server. Add ${/resend_api_key/.test(t) ? 'RESEND_API_KEY' : 'EMAIL_FROM'} in Render → Environment.`;
+  }
+  if (/turned off in feature settings/.test(t)) return 'Not sent: email delivery is switched off in Feature controls.';
+  if (/invalid `?from`? field/.test(t)) return 'The sender address (EMAIL_FROM) is written wrongly. Use: Ghost Offers Partner <noreply@' + domain + '> with no quote marks.';
+  if (/only send testing emails/.test(t)) return `Resend blocked this: the sender must use your verified domain (${domain}) and the API key must come from the same Resend team.`;
+  if (/domain is not verified|not verified/.test(t)) return `Resend blocked this: the domain ${domain} is not verified in Resend yet.`;
+  if (/401|api key is invalid|invalid_api_key|missing_api_key|restricted_api_key/.test(t)) return 'Resend refused the API key. Create a new key in Resend and update RESEND_API_KEY in Render.';
+  if (/quota|daily_quota|monthly_quota/.test(t)) return 'Your Resend plan\'s sending limit is reached. Sending continues automatically when it resets.';
+  if (/429|rate_limit|too many requests/.test(t)) return 'Too many emails at once. It is retried automatically.';
+  if (/invalid `?to`? field|invalid.*(recipient|email address)/.test(t)) return 'The recipient\'s email address is not valid.';
+  if (/network|fetch failed|econn|etimedout|enotfound/.test(t)) return 'Could not reach Resend (network problem). Try again.';
+  if (/resend 5\d\d/.test(t)) return 'Resend had a temporary problem. Try again in a few minutes.';
+  if (/already accepted|content is not available|email not found/.test(t)) return text;
+  // Anything else: drop the "Resend 422 validation_error:" prefix and keep Resend's own sentence.
+  return text.replace(/^resend\s+\S+\s+[a-z_]+:\s*/i, '').replace(/^resend\s+\S+:\s*/i, '');
+}
+
 /** The address part of EMAIL_FROM, e.g. hello@yourdomain.com. */
 export function senderAddress() {
   const m = String(config.email.from || '').match(/<([^>]+)>/);

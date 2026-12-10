@@ -13,7 +13,7 @@ import { audienceRecipients, createNotification, deliverNotification } from '../
 import {
   PUSH_CATEGORIES, PUSH_CATEGORY_KEYS, deliverPush, missingPushSettings, pushConfigured, pushStats, recipientsOf, sendTestPush,
 } from '../services/push.js';
-import { emailConfigured, missingEmailSettings, renderEmail, retryEmailLog, senderAddress, sendEmail, verifyEmailTransport } from '../services/email.js';
+import { emailConfigured, explainEmailError, missingEmailSettings, renderEmail, retryEmailLog, senderAddress, sendEmail, verifyEmailTransport } from '../services/email.js';
 import { EMAIL_RE, kickQueue, quotaStatus } from '../services/campaigns.js';
 import { runSchedulerTick } from '../services/scheduler.js';
 import { invalidateSiteCache } from '../services/cms.js';
@@ -626,7 +626,44 @@ router.get('/email-logs', ah(async (req, res) => {
     query(`SELECT count(*)::int AS n FROM (${EMAIL_LOG_UNION}) x ${w}`, params),
     query(`SELECT status, count(*)::int AS n FROM (${EMAIL_LOG_UNION}) x GROUP BY status`),
   ]);
-  res.json({ items: rows, total: t.n, page, limit, counts: Object.fromEntries(counts.map((c) => [c.status, c.n])) });
+  const items = rows.map((r) => ({ ...r, error: explainEmailError(r.error), error_detail: r.error }));
+  res.json({ items, total: t.n, page, limit, counts: Object.fromEntries(counts.map((c) => [c.status, c.n])) });
+}));
+
+// Deletes email log rows. Scheduled campaigns are not log rows (cancel them in the campaign instead),
+// and campaign emails still being sent are kept so the queue is not disturbed.
+const logItem = z.object({ source: z.enum(['log', 'campaign', 'announcement', 'scheduled']), id: uuid });
+async function deleteLogItems(items) {
+  const logIds = items.filter((i) => i.source === 'log').map((i) => i.id);
+  const recipientIds = items.filter((i) => i.source === 'campaign' || i.source === 'announcement').map((i) => i.id);
+  let deleted = 0;
+  if (logIds.length) deleted += (await query('DELETE FROM email_logs WHERE id = ANY($1::uuid[])', [logIds])).rowCount;
+  if (recipientIds.length) {
+    deleted += (await query(
+      `DELETE FROM email_campaign_recipients WHERE id = ANY($1::uuid[]) AND status NOT IN ('pending', 'sending')`, [recipientIds],
+    )).rowCount;
+  }
+  const skipped = items.length - deleted;
+  return { deleted, skipped };
+}
+
+router.post('/email-logs/delete', ah(async (req, res) => {
+  const d = parse(z.object({ items: z.array(logItem).min(1).max(500) }), req.body || {});
+  const r = await deleteLogItems(d.items);
+  await audit(req, 'email_log.deleted', 'email', null, r);
+  res.json({ ok: true, ...r });
+}));
+
+// Clears every log row matching a status (e.g. all failed, or everything). Emails in progress and scheduled campaigns stay.
+router.post('/email-logs/clear', ah(async (req, res) => {
+  const d = parse(z.object({ status: z.enum(['all', ...LOG_STATUSES]) }), req.body || {});
+  const params = d.status === 'all' ? [] : [d.status];
+  const { rows } = await query(
+    `SELECT source, id FROM (${EMAIL_LOG_UNION}) x WHERE source <> 'scheduled' ${d.status === 'all' ? '' : 'AND status = $1'}`, params,
+  );
+  const r = rows.length ? await deleteLogItems(rows) : { deleted: 0, skipped: 0 };
+  await audit(req, 'email_log.cleared', 'email', null, { status: d.status, ...r });
+  res.json({ ok: true, ...r });
 }));
 
 // Retries one failed email. Only emails Resend never accepted are sent again, so nobody gets a duplicate.
@@ -635,8 +672,8 @@ router.post('/email-logs/:source/:id/retry', ah(async (req, res) => {
   if (req.params.source === 'log') {
     const r = await retryEmailLog(id);
     await audit(req, 'email.retried', 'email_log', id, { ok: r.ok });
-    if (!r.ok) throw badRequest(r.error);
-    return res.json({ ok: true, message: 'Resend accepted the email again.' });
+    if (!r.ok) throw badRequest(explainEmailError(r.error));
+    return res.json({ ok: true, message: 'Sent again: Resend accepted the email.' });
   }
   if (!['campaign', 'announcement'].includes(req.params.source)) throw notFound('Unknown email.');
   const { rows } = await query(
@@ -701,7 +738,7 @@ router.get('/email/status', ah(async (_req, res) => {
     provider: 'resend', configured: emailConfigured(), missing: missingEmailSettings(), from: config.email.from || null,
     sender: senderAddress() || null, apiKeySet: Boolean(config.resend.apiKey), webhookConfigured: Boolean(config.resend.webhookSecret),
     webhookUrl: `${config.publicApiUrl}/api/webhooks/resend`, testMode: config.email.transport === 'json',
-    quota, last24h: counts, lastEmail: last || null,
+    quota, last24h: counts, lastEmail: last ? { ...last, error: explainEmailError(last.error) } : null,
   });
 }));
 
@@ -720,7 +757,7 @@ router.post('/email/test', ah(async (req, res) => {
   });
   const { rows } = await query('SELECT * FROM email_logs WHERE to_email = $1 AND template = $2 ORDER BY created_at DESC LIMIT 1', [to, 'test']);
   await audit(req, 'email.test_sent', 'email', to, { status });
-  res.json({ status, log: rows[0] ? { id: rows[0].id, status: rows[0].status, error: rows[0].error, provider_message_id: rows[0].provider_message_id } : null });
+  res.json({ status, log: rows[0] ? { id: rows[0].id, status: rows[0].status, error: explainEmailError(rows[0].error), provider_message_id: rows[0].provider_message_id } : null });
 }));
 
 router.post('/scheduler/run', ah(async (req, res) => {
