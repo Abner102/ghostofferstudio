@@ -8,6 +8,17 @@ function required(name, fallback) {
   return value;
 }
 
+/**
+ * EMAIL_FROM as Resend expects it. Hosting dashboards keep quote marks typed around a value (copied from .env),
+ * which Resend rejects, so surrounding quotes (straight or curly) and stray spaces are removed.
+ */
+function cleanSender(value) {
+  let s = String(value ?? '').trim();
+  while (/^["'“”‘’].*["'“”‘’]$/s.test(s) && s.length >= 2) s = s.slice(1, -1).trim();
+  s = s.replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim(); // a quote on one side only
+  return s.replace(/\s+/g, ' ').replace(/<\s*([^>]*?)\s*>/, '<$1>');
+}
+
 const isProduction = process.env.NODE_ENV === 'production';
 
 export const config = {
@@ -47,7 +58,7 @@ export const config = {
     // resend | json (json writes nothing externally; used by the automated tests)
     transport: process.env.EMAIL_TRANSPORT || 'resend',
     // The sender, on a domain verified in Resend (Resend -> Domains), e.g. "Ghost Offers Partner <hello@yourdomain.com>".
-    from: process.env.EMAIL_FROM || '',
+    from: cleanSender(process.env.EMAIL_FROM),
   },
   // Every email (account, notifications, announcements, video releases, campaigns) is sent through the Resend API.
   resend: {
