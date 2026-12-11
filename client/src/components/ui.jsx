@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Crown, Gem, Loader2, Lock, User, X } from 'lucide-react';
 import { optimized } from '../lib/img';
@@ -128,18 +129,20 @@ export function Modal({ open, onClose, title, children, wide = false, footer }) 
     };
   }, [open, onClose]);
   if (!open) return null;
-  return (
+  // Rendered on <body>: inside an animated page, "fixed" would only cover the page area, not the screen.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
       <div role="dialog" aria-modal="true" aria-label={title}
         className={`flex max-h-[95vh] w-full flex-col rounded-t-2xl bg-white shadow-xl sm:rounded-2xl ${wide ? 'sm:max-w-4xl' : 'sm:max-w-xl'}`}>
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
           <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
-          <button className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close"><X className="h-5 w-5" /></button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close"><X className="h-5 w-5" /></button>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-5 py-3">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

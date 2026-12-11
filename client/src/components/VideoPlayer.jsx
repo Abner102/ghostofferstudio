@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { ExternalLink, PlayCircle } from 'lucide-react';
+import { RichText } from './ui';
 
 function embedUrl(url) {
   if (!url) return null;
@@ -31,18 +32,21 @@ export function stillImage(url) {
 }
 
 /**
- * Plays a video, with an optional button underneath (linkUrl, linkLabel), e.g. a form or product page.
+ * Plays a video, with an optional button (linkUrl, linkLabel) and optional text with links (extraHtml) underneath.
  */
-export default function VideoPlayer({ linkUrl, linkLabel, ...props }) {
-  if (!linkUrl) return <Player {...props} />;
+export default function VideoPlayer({ linkUrl, linkLabel, extraHtml, ...props }) {
+  if (!linkUrl && !extraHtml) return <Player {...props} />;
   return (
     <div>
       <Player {...props} />
-      <div className="mt-3 flex justify-center sm:justify-start">
-        <a href={linkUrl} target="_blank" rel="noopener noreferrer" className="btn btn-green">
-          {linkLabel || 'Open link'} <ExternalLink className="h-4 w-4" />
-        </a>
-      </div>
+      {linkUrl && (
+        <div className="mt-3 flex justify-center sm:justify-start">
+          <a href={linkUrl} target="_blank" rel="noopener noreferrer" className="btn btn-green">
+            {linkLabel || 'Open link'} <ExternalLink className="h-4 w-4" />
+          </a>
+        </div>
+      )}
+      {extraHtml && <RichText html={extraHtml} className="mt-4 break-words rounded-xl border border-slate-200 bg-white p-4 text-left text-slate-700" />}
     </div>
   );
 }

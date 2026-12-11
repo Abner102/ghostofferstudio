@@ -30,7 +30,9 @@ export function mediaView(item, ctx, permKey, urlField) {
   const out = { ...item, locked: !allowed };
   if (!allowed) {
     out[urlField] = null;
-    if ('link_url' in out) out.link_url = null; // the link under a video is for members who can watch it
+    // The link and text under a video are for members who can watch it.
+    if ('link_url' in out) out.link_url = null;
+    if ('extra_html' in out) out.extra_html = null;
   }
   return out;
 }
@@ -147,7 +149,7 @@ export async function communityFor(ctx) {
 
 export async function slotVideos(slots) {
   const { rows } = await query(
-    `SELECT slot, title, description, video_url, thumbnail_url, link_url, link_label, min_tier FROM videos
+    `SELECT slot, title, description, video_url, thumbnail_url, link_url, link_label, extra_html, min_tier FROM videos
       WHERE slot = ANY($1::text[]) AND is_published`,
     [slots],
   );

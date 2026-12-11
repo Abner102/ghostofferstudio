@@ -173,7 +173,7 @@ router.get('/library', ah(async (req, res) => {
   const ctx = req.access;
   const [videos, recordings, progress] = await Promise.all([
     query(
-      `SELECT v.id, v.title, v.description, v.video_url, v.thumbnail_url, v.link_url, v.link_label, v.category, v.min_tier, v.created_at,
+      `SELECT v.id, v.title, v.description, v.video_url, v.thumbnail_url, v.link_url, v.link_label, v.extra_html, v.category, v.min_tier, v.created_at,
               v.program_day_id, d.day_number, d.title AS day_title
          FROM videos v LEFT JOIN program_days d ON d.id = v.program_day_id
         WHERE v.is_published AND v.slot IS NULL ORDER BY d.day_number NULLS LAST, v.sort_order, v.created_at`,

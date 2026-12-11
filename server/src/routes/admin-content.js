@@ -5,7 +5,7 @@ import { ah, badRequest, notFound, parse } from '../utils/http.js';
 import { crudRouter } from '../utils/crud.js';
 import { optDate, optDay, optImageUrl, optText, optUrl, optUuid, stringList, tier, uuid } from '../utils/validators.js';
 import { audit } from '../services/audit.js';
-import { sanitizeRich } from '../services/cms.js';
+import { sanitizeRich, sanitizeRichWithLinks } from '../services/cms.js';
 import { audienceForTier, createNotification, notifyFromRule } from '../services/notifications.js';
 
 const router = Router();
@@ -210,6 +210,8 @@ const videoSchema = z.object({
   // Optional button shown under the video, e.g. a form or a product page.
   link_url: optUrl,
   link_label: optText(60),
+  // Optional formatted text under the video, with any number of links.
+  extra_html: optText(50_000).transform(sanitizeRichWithLinks),
   category: z.enum(['onboarding', 'training', 'demonstration', 'additional']).default('training'),
   min_tier: tier.default('free'),
   is_published: z.boolean().default(true),

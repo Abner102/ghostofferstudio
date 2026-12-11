@@ -281,6 +281,8 @@ const SLOT_LABELS = {
   vvip_welcome: 'VVIP welcome video',
 };
 
+const EXTRA_HINT = 'Shown under the video. Write anything and add as many links as you like: paste a full https:// address, or select words and press the link button.';
+
 export function Videos() {
   const slots = useApi(() => api('/admin/videos/slots'));
   const days = useProgramDays();
@@ -294,7 +296,7 @@ export function Videos() {
     try {
       await api(`/admin/videos/${edit.id}`, {
         method: 'PATCH',
-        body: { title: edit.title, description: edit.description || null, video_url: edit.video_url || null, thumbnail_url: edit.thumbnail_url || null, link_url: edit.link_url || null, link_label: edit.link_label || null, is_published: edit.is_published, media_asset_id: edit.media_asset_id || null },
+        body: { title: edit.title, description: edit.description || null, video_url: edit.video_url || null, thumbnail_url: edit.thumbnail_url || null, link_url: edit.link_url || null, link_label: edit.link_label || null, extra_html: edit.extra_html || null, is_published: edit.is_published, media_asset_id: edit.media_asset_id || null },
       });
       toast('Video saved.');
       setEdit(null);
@@ -342,6 +344,7 @@ export function Videos() {
             { name: 'thumbnail_url', label: 'Thumbnail', type: 'image', hint: 'Generated automatically for uploaded videos. Upload your own to replace it.' },
             { name: 'link_url', label: 'Link under the video (optional)', type: 'url', hint: 'Shows a button below the video. Leave empty for no button.' },
             { name: 'link_label', label: 'Button text', placeholder: 'Open link', half: true },
+            { name: 'extra_html', label: 'Extra text and links (optional)', type: 'richtext', hint: EXTRA_HINT },
             { name: 'category', label: 'Category', type: 'select', options: [['training', 'Training'], ['demonstration', 'Practical demonstration'], ['additional', 'Additional training']], half: true },
             dayField(days),
             { name: 'min_tier', type: 'tier', half: true },
@@ -364,6 +367,7 @@ export function Videos() {
               <div className="sm:col-span-2"><Field label="Link under the video (optional)" hint="Shows a button below the video, e.g. a form, product page or WhatsApp link. Leave empty for no button."><input type="url" className="input" placeholder="https://" value={edit.link_url || ''} onChange={(e) => setEdit({ ...edit, link_url: e.target.value })} /></Field></div>
               <Field label="Button text"><input className="input" maxLength={60} placeholder="Open link" value={edit.link_label || ''} onChange={(e) => setEdit({ ...edit, link_label: e.target.value })} /></Field>
             </div>
+            <RichTextEditor label="Extra text and links (optional)" hint={EXTRA_HINT} value={edit.extra_html || ''} onChange={(v) => setEdit((s) => ({ ...s, extra_html: v }))} />
             <FormField f={{ name: 'is_published', label: 'Published', type: 'checkbox' }} value={edit.is_published} onChange={(k, v) => setEdit((s) => ({ ...s, [k]: v }))} />
             {(edit.slot === 'vip_welcome' || edit.slot === 'vvip_welcome') && <p className="text-xs text-slate-500">Only {edit.slot === 'vip_welcome' ? 'VIP and VVIP' : 'VVIP'} members receive this video. The server never sends it to Free members.</p>}
           </form>

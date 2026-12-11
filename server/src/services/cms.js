@@ -36,6 +36,25 @@ const RICH = {
 /** Sanitizes one rich-text value (used for program descriptions). */
 export const sanitizeRich = (html) => (html ? sanitizeHtml(String(html).slice(0, 50_000), RICH) : html);
 
+/** Like sanitizeRich, and web addresses typed as plain text become links. Returns null when there is no text. */
+export function sanitizeRichWithLinks(html) {
+  const clean = sanitizeRich(html) || '';
+  if (!clean.replace(/<[^>]*>|&nbsp;|\s/g, '')) return null;
+  let inLink = false;
+  return clean.split(/(<[^>]*>)/).map((part) => {
+    if (part.startsWith('<')) {
+      if (/^<a[\s>]/i.test(part)) inLink = true;
+      else if (/^<\/a>/i.test(part)) inLink = false;
+      return part;
+    }
+    if (inLink) return part;
+    return part.replace(/https?:\/\/(?:(?!&nbsp;|&lt;|&gt;|&quot;)[^\s<>"])+/gi, (match) => {
+      const url = match.replace(/[.,;:!?)\]]+$/, '');
+      return `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>${match.slice(url.length)}`;
+    });
+  }).join('');
+}
+
 const URL_KEY = /(^url$|Url$)/;
 const isSafeLink = (v) => v === '' || v.startsWith('/') || /^https?:\/\//i.test(v) || /^(mailto|tel):/i.test(v);
 

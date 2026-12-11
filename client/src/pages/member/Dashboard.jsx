@@ -176,7 +176,8 @@ export default function Dashboard() {
               <VideoPlayer url={(vvip && welcomeVideos.vvip_welcome?.video_url) || welcomeVideos.vip_welcome?.video_url}
                 poster={(vvip && welcomeVideos.vvip_welcome?.thumbnail_url) || welcomeVideos.vip_welcome?.thumbnail_url}
                 linkUrl={(vvip && welcomeVideos.vvip_welcome?.video_url) ? welcomeVideos.vvip_welcome?.link_url : welcomeVideos.vip_welcome?.link_url}
-                linkLabel={(vvip && welcomeVideos.vvip_welcome?.video_url) ? welcomeVideos.vvip_welcome?.link_label : welcomeVideos.vip_welcome?.link_label} />
+                linkLabel={(vvip && welcomeVideos.vvip_welcome?.video_url) ? welcomeVideos.vvip_welcome?.link_label : welcomeVideos.vip_welcome?.link_label}
+                extraHtml={(vvip && welcomeVideos.vvip_welcome?.video_url) ? welcomeVideos.vvip_welcome?.extra_html : welcomeVideos.vip_welcome?.extra_html} />
             </div>
             <div className="flex flex-col justify-center p-6 lg:col-span-2">
               <p className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-gold-600">{vvip ? <Gem className="h-4 w-4" /> : <Crown className="h-4 w-4" />} Exclusive welcome</p>

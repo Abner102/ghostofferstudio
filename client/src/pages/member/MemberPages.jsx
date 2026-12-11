@@ -158,7 +158,7 @@ export function LibraryPage() {
         )}>
         {playing && (
           <>
-            <VideoPlayer url={playing.video_url} poster={playing.thumbnail_url} title={playing.title} linkUrl={playing.link_url} linkLabel={playing.link_label} onProgress={(pct) => saveProgress(playing, pct)} />
+            <VideoPlayer url={playing.video_url} poster={playing.thumbnail_url} title={playing.title} linkUrl={playing.link_url} linkLabel={playing.link_label} extraHtml={playing.extra_html} onProgress={(pct) => saveProgress(playing, pct)} />
             {playing.description && <p className="mt-4 whitespace-pre-line text-slate-600">{playing.description}</p>}
           </>
         )}

@@ -160,7 +160,7 @@ const TOOLS = [
  * A small rich-text editor. The server sanitizes the HTML when it is saved.
  * `extra(exec)` can add more toolbar buttons; exec('insertHTML', html) inserts at the last cursor position.
  */
-export function RichTextEditor({ value, onChange, label, minHeight = 120, extra }) {
+export function RichTextEditor({ value, onChange, label, hint, minHeight = 120, extra }) {
   const ref = useRef(null);
   const range = useRef(null);
   useEffect(() => {
@@ -182,7 +182,7 @@ export function RichTextEditor({ value, onChange, label, minHeight = 120, extra 
     onChange(ref.current.innerHTML);
   };
   return (
-    <Field label={label}>
+    <Field label={label} hint={hint}>
       <div className="overflow-hidden rounded-lg border border-slate-300 focus-within:border-brand-blue focus-within:ring-2 focus-within:ring-blue-100">
         <div className="flex flex-wrap gap-1 border-b border-slate-200 bg-slate-50 p-1">
           {TOOLS.map(([Icon, cmd, arg]) => (
@@ -191,7 +191,7 @@ export function RichTextEditor({ value, onChange, label, minHeight = 120, extra 
             </button>
           ))}
           <button type="button" className="rounded p-1.5 text-slate-600 hover:bg-white" onMouseDown={(e) => e.preventDefault()} aria-label="Link"
-            onClick={() => { const url = window.prompt('Link address (https://…)'); if (url) exec('createLink', url); }}>
+            onClick={() => { const url = window.prompt('Link address (https://…)'); if (url?.trim()) exec('createLink', /^([a-z][a-z0-9+.-]*:|[/#{])/i.test(url.trim()) ? url.trim() : `https://${url.trim()}`); }}>
             <Link2 className="h-4 w-4" />
           </button>
           {extra?.(exec)}
@@ -269,6 +269,8 @@ export function FormField({ f, value, onChange, context }) {
   switch (f.type) {
     case 'textarea':
       return <Field label={f.label} hint={f.hint}><textarea className="input" rows={f.rows || 4} value={value ?? ''} onChange={(e) => set(e.target.value)} /></Field>;
+    case 'richtext':
+      return <RichTextEditor label={f.label} hint={f.hint} value={value || ''} onChange={set} />;
     case 'select':
       return (
         <Field label={f.label} hint={f.hint}>

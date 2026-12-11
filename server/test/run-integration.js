@@ -309,6 +309,26 @@ await test('optional link under a video; a video file picked as thumbnail become
   const ob2 = await api('GET', '/api/onboarding', { token: vipUser });
   assert.equal(ob2.body.videos.intro_1.link_url, null);
 });
+await test('extra text under a video: several links, unsafe code removed, hidden from members who cannot watch', async () => {
+  const slots = await api('GET', '/api/admin/videos/slots', { token: admin });
+  const intro1 = slots.body.items.find((v) => v.slot === 'intro_1');
+  const base = { title: 'Meet the team', video_url: 'https://www.youtube.com/watch?v=abc123' };
+  const save = async (extra_html) => {
+    expectStatus(await api('PATCH', `/api/admin/videos/${intro1.id}`, { token: admin, body: { ...base, extra_html } }), 200);
+    return (await api('GET', '/api/onboarding', { token: vipUser })).body.videos.intro_1.extra_html;
+  };
+  const html = await save('<p>Join <a href="https://example.com/a">here</a> or https://example.com/b?x=1&amp;y=2.</p><script>alert(1)</script><a href="javascript:alert(1)">bad</a>');
+  assert.match(html, /<a href="https:\/\/example\.com\/a"[^>]*>here<\/a>/);
+  assert.match(html, /<a href="https:\/\/example\.com\/b\?x=1&amp;y=2"[^>]*>[^<]+<\/a>\./);
+  assert.doesNotMatch(html, /script|alert/);
+  assert.equal(await save(html), html, 'saving again changes nothing');
+  assert.equal(await save('<p><br></p>'), null, 'an empty box shows nothing');
+  const made = await api('POST', '/api/admin/videos', { token: admin, body: { ...base, title: 'VIP extra', min_tier: 'vip', extra_html: '<p>Secret link</p>' } });
+  expectStatus(made, 201);
+  const seen = async (token) => (await api('GET', '/api/member/library', { token })).body.videos.find((v) => v.title === 'VIP extra');
+  assert.equal((await seen(freeUser)).extra_html, null);
+  expectStatus(await api('DELETE', `/api/admin/videos/${made.body.item.id}`, { token: admin }), 200);
+});
 await test('onboarding advances intro -> membership', async () => {
   const r = await api('POST', '/api/onboarding/advance', { token: vipUser, body: { action: 'intro_done' } });
   assert.equal(r.body.step, 'membership');

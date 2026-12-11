@@ -565,6 +565,8 @@ CREATE INDEX IF NOT EXISTS email_logs_msg_idx ON email_logs (provider_message_id
 -- Optional button shown under a video (form, product page, ...).
 ALTER TABLE videos ADD COLUMN IF NOT EXISTS link_url TEXT;
 ALTER TABLE videos ADD COLUMN IF NOT EXISTS link_label TEXT;
+-- Optional formatted text under a video, with as many links as needed (sanitized on save).
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS extra_html TEXT;
 -- A video file saved as a thumbnail shows as a broken picture; use a still frame of it instead.
 UPDATE videos SET thumbnail_url = regexp_replace(thumbnail_url, '\.(mp4|mov|webm|m4v|avi|mkv|ogv|3gp)(\?.*)?$', '.jpg\2', 'i')
   WHERE thumbnail_url ~* '^https://res\.cloudinary\.com/[^/]+/video/upload/.+\.(mp4|mov|webm|m4v|avi|mkv|ogv|3gp)(\?.*)?$';

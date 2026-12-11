@@ -73,7 +73,7 @@ function VideoBlock({ video, fallbackTitle }) {
   return (
     <section className="space-y-3">
       <h2 className="flex items-center gap-2 text-xl font-semibold text-slate-900"><PlayCircle className="h-5 w-5 text-brand-blue" /> {video?.title || fallbackTitle}</h2>
-      <VideoPlayer url={video?.video_url} poster={video?.thumbnail_url} title={video?.title} linkUrl={video?.link_url} linkLabel={video?.link_label} />
+      <VideoPlayer url={video?.video_url} poster={video?.thumbnail_url} title={video?.title} linkUrl={video?.link_url} linkLabel={video?.link_label} extraHtml={video?.extra_html} />
       {video?.description && <p className="text-slate-600">{video.description}</p>}
     </section>
   );
@@ -275,9 +275,9 @@ export function VipWelcome() {
           <p className="mt-3 text-lg text-slate-300">{user.fullName}</p>
         </div>
 
-        <VideoPlayer url={data.videos.vip_welcome?.video_url} poster={data.videos.vip_welcome?.thumbnail_url} title={data.videos.vip_welcome?.title} linkUrl={data.videos.vip_welcome?.link_url} linkLabel={data.videos.vip_welcome?.link_label} />
+        <VideoPlayer url={data.videos.vip_welcome?.video_url} poster={data.videos.vip_welcome?.thumbnail_url} title={data.videos.vip_welcome?.title} linkUrl={data.videos.vip_welcome?.link_url} linkLabel={data.videos.vip_welcome?.link_label} extraHtml={data.videos.vip_welcome?.extra_html} />
         {vvip && data.videos.vvip_welcome && (
-          <div className="mt-8"><VideoPlayer url={data.videos.vvip_welcome.video_url} poster={data.videos.vvip_welcome.thumbnail_url} title={data.videos.vvip_welcome.title} linkUrl={data.videos.vvip_welcome.link_url} linkLabel={data.videos.vvip_welcome.link_label} /></div>
+          <div className="mt-8"><VideoPlayer url={data.videos.vvip_welcome.video_url} poster={data.videos.vvip_welcome.thumbnail_url} title={data.videos.vvip_welcome.title} linkUrl={data.videos.vvip_welcome.link_url} linkLabel={data.videos.vvip_welcome.link_label} extraHtml={data.videos.vvip_welcome.extra_html} /></div>
         )}
 
         <div className="mt-10 rounded-2xl bg-white/5 p-6 ring-1 ring-gold-400/40 sm:p-8">
