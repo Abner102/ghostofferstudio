@@ -354,7 +354,7 @@ router.patch('/plans/:tier', ah(async (req, res) => {
     price_naira: z.number().int().min(100).max(10_000_000).optional(),
   }), req.body);
   if (t === 'vvip' && data.price_naira !== undefined && data.price_naira * 100 !== VVIP_PRICE_KOBO) {
-    throw badRequest('The VVIP price is fixed at ₦300,000.');
+    throw badRequest('The VVIP price is fixed at ₦325,000.');
   }
   const { rows } = await query(
     `UPDATE membership_plans SET name = COALESCE($2, name), tagline = CASE WHEN $3::boolean THEN $4 ELSE tagline END,

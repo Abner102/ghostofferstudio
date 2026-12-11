@@ -530,16 +530,16 @@ await test('only Super Admin can activate VVIP', async () => {
   expectStatus(await api('POST', '/api/admin/vvip/activate', { token: vipUser }), 403);
 });
 let pendingVvipRef;
-await test('activating VVIP shows it as an upgrade and allows purchase at ₦300,000', async () => {
+await test('activating VVIP shows it as an upgrade and allows purchase at ₦325,000', async () => {
   expectStatus(await api('POST', '/api/admin/vvip/activate', { token: admin }), 200);
   const site = await api('GET', '/api/public/site');
   assert.equal(site.body.features.vvip_purchase, true);
   const dash = await api('GET', '/api/member/dashboard', { token: vipUser });
   const vvip = dash.body.plans.find((p) => p.tier === 'vvip');
   assert.equal(vvip.purchasable, true);
-  assert.equal(vvip.price_naira, 300000);
+  assert.equal(vvip.price_naira, 325000);
   const { init, verify } = await pay(vipUser, 'vvip');
-  assert.equal(initialized.get(init.body.reference), 30_000_000);
+  assert.equal(initialized.get(init.body.reference), 32_500_000);
   assert.equal(verify.body.status, 'success');
   assert.equal(await tierOf(vipUser), 'vvip');
 });
@@ -569,7 +569,7 @@ await test('after deactivation: no new VVIP purchases, existing VVIP access inta
   const vvipDash = await api('GET', '/api/member/dashboard', { token: vipUser });
   assert.ok(vvipDash.body.plans.find((p) => p.tier === 'vvip')?.owned, 'existing VVIP member still sees their plan');
   const adminPlans = await api('GET', '/api/admin/plans', { token: admin });
-  assert.equal(Number(adminPlans.body.items.find((p) => p.tier === 'vvip').price_kobo), 300000 * 100);
+  assert.equal(Number(adminPlans.body.items.find((p) => p.tier === 'vvip').price_kobo), 325000 * 100);
 });
 await test('admin can approve a payment held for review', async () => {
   const list = await api('GET', '/api/admin/payments?status=review', { token: admin });
@@ -580,7 +580,7 @@ await test('admin can approve a payment held for review', async () => {
 await test('admin VVIP page lists VVIP members', async () => {
   const r = await api('GET', '/api/admin/vvip', { token: admin });
   assert.equal(r.body.active, false);
-  assert.equal(r.body.priceNaira, 300000);
+  assert.equal(r.body.priceNaira, 325000);
   assert.ok(r.body.members.length >= 2);
 });
 await test('VVIP price cannot be changed; VIP price can', async () => {
@@ -2194,7 +2194,7 @@ console.log('Feature catalogue');
     expectStatus(await api('POST', '/api/payments/initialize', { token: fFree, body: { tier: 'vvip' } }), 403);
   });
 
-  await test('after activation Free and VIP members see VVIP cards locked at ₦300,000', async () => {
+  await test('after activation Free and VIP members see VVIP cards locked at ₦325,000', async () => {
     expectStatus(await setVvip(true), 200);
     const free = await catalogue(fFree);
     assert.deepEqual(tiersShown(free), ['free', 'vip', 'vvip']);
@@ -2203,14 +2203,14 @@ console.log('Feature catalogue');
       assert.equal(c.status, 'locked');
       assert.equal(c.link_path, null);
       assert.equal(c.upgrade.tier, 'vvip');
-      assert.equal(c.upgrade.price_naira, 300000);
+      assert.equal(c.upgrade.price_naira, 325000);
       assert.equal(c.upgrade.purchasable, true);
     }
     const vip = await catalogue(fVip);
     assert.equal(card(vip, 'VIP practical training').status, 'available');
     assert.equal(card(vip, 'VIP practical training').upgrade, null);
     assert.equal(card(vip, 'VVIP community').status, 'locked');
-    assert.equal(card(vip, 'VVIP community').upgrade.price_naira, 300000);
+    assert.equal(card(vip, 'VVIP community').upgrade.price_naira, 325000);
     const vvip = await catalogue(fVvip);
     assert.ok(vvip.groups.flatMap((g) => g.items).every((i) => i.status === 'available'));
   });

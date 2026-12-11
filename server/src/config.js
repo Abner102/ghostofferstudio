@@ -94,6 +94,6 @@ export const config = {
   },
 };
 
-// Fixed by business rule: VVIP costs exactly ₦300,000.
-export const VVIP_PRICE_KOBO = 300_000 * 100;
+// Fixed by business rule: VVIP costs exactly ₦325,000.
+export const VVIP_PRICE_KOBO = 325_000 * 100;
 export const DEFAULT_VIP_PRICE_KOBO = 10_000 * 100;

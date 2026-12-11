@@ -1,6 +1,6 @@
 # Ghost Offers Partner, powered by EasySalesExport
 
-AI business empowerment and practical training platform: registration, onboarding videos, Paystack memberships (Free, VIP ₦10,000, VVIP ₦300,000), four-day programs, live sessions, recordings, resources, assignments, notifications, WhatsApp communities, a full website content manager and a Super Admin control centre.
+AI business empowerment and practical training platform: registration, onboarding videos, Paystack memberships (Free, VIP ₦10,000, VVIP ₦325,000), four-day programs, live sessions, recordings, resources, assignments, notifications, WhatsApp communities, a full website content manager and a Super Admin control centre.
 
 ```
 ghost-offers-partner/

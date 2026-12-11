@@ -386,7 +386,7 @@ export function Memberships() {
   const toggleVvip = async () => {
     const activating = !vvip.data.active;
     const msg = activating
-      ? 'Activate VVIP? It will appear as an upgrade on Free and VIP dashboards and members can pay ₦300,000 through Paystack.'
+      ? 'Activate VVIP? It will appear as an upgrade on Free and VIP dashboards and members can pay ₦325,000 through Paystack.'
       : 'Deactivate VVIP? New VVIP purchases stop immediately. Existing VVIP members keep their access.';
     if (!window.confirm(msg)) return;
     setBusy(true);
@@ -507,7 +507,7 @@ export function Memberships() {
           <form id="plan-form" onSubmit={savePlan} className="space-y-4">
             <Field label="Plan name"><input className="input" value={editPlan.name} onChange={(e) => setEditPlan({ ...editPlan, name: e.target.value })} /></Field>
             <Field label="Short description"><input className="input" value={editPlan.tagline || ''} onChange={(e) => setEditPlan({ ...editPlan, tagline: e.target.value })} /></Field>
-            <Field label="Price (₦)" hint={editPlan.tier === 'vvip' ? 'The VVIP price is fixed at ₦300,000.' : 'Changes apply to new payments only.'}>
+            <Field label="Price (₦)" hint={editPlan.tier === 'vvip' ? 'The VVIP price is fixed at ₦325,000.' : 'Changes apply to new payments only.'}>
               <input type="number" min="100" className="input" disabled={editPlan.tier === 'vvip'} value={editPlan.price_naira} onChange={(e) => setEditPlan({ ...editPlan, price_naira: e.target.value })} />
             </Field>
             <MediaField label="Membership image (optional)" kind="image" value={editPlan.image_url} onChange={(v) => setEditPlan({ ...editPlan, image_url: v })} />

@@ -539,7 +539,7 @@ export function Features() {
   const { data, loading, error, reload, setData } = useApi(() => api('/admin/features'));
   const toast = useToast();
   const set = async (f, enabled) => {
-    if (f.feature_key === 'vvip_purchase' && !window.confirm(enabled ? 'Activate VVIP sales (₦300,000)?' : 'Stop VVIP sales? Existing VVIP members keep access.')) return;
+    if (f.feature_key === 'vvip_purchase' && !window.confirm(enabled ? 'Activate VVIP sales (₦325,000)?' : 'Stop VVIP sales? Existing VVIP members keep access.')) return;
     try {
       if (f.feature_key === 'vvip_purchase') await api(`/admin/vvip/${enabled ? 'activate' : 'deactivate'}`, { method: 'POST' });
       else await api(`/admin/features/${f.feature_key}`, { method: 'PATCH', body: { enabled } });
