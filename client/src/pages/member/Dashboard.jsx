@@ -8,6 +8,7 @@ import { useAuth } from '../../lib/auth';
 import { formatDateTime, formatTime, naira, timeAgo, tierLabel } from '../../lib/format';
 import Countdown from '../../components/Countdown';
 import { UpcomingLessons } from './VideoLessons';
+import { LiveBanner } from './LiveRooms';
 import FeatureCatalogue from '../../components/FeatureCatalogue';
 import VideoPlayer from '../../components/VideoPlayer';
 import { AnnouncementsPanel } from './Announcements';
@@ -130,6 +131,7 @@ export default function Dashboard() {
 
   return (
     <div className="stagger space-y-8">
+      <LiveBanner />
       {/* Welcome */}
       <section className={`animate-gradient relative overflow-hidden rounded-3xl p-6 shadow-xl sm:p-8 ${vvip
         ? 'bg-gradient-to-br from-slate-950 via-slate-800 to-slate-950 text-white ring-2 ring-gold-400 shadow-gold-500/10'

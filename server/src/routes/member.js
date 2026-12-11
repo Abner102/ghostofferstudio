@@ -15,6 +15,7 @@ import {
 } from '../services/content-videos.js';
 import { HttpError } from '../utils/http.js';
 import { featureCatalogue } from '../services/feature-cards.js';
+import { roomsForMember } from '../services/live-rooms.js';
 import { getForMember, listForMember, markRead, unreadCount } from '../services/announcements.js';
 
 const router = Router();
@@ -37,6 +38,13 @@ async function ensureEnrolled(userId, programId) {
 /** The whole feature catalogue with open or locked status for this member. No protected links. */
 router.get('/features', ah(async (req, res) => {
   res.json(await featureCatalogue(req.user, req.access));
+}));
+
+// ---------------------------------------------------------------- Live rooms
+
+router.get('/live', ah(async (req, res) => {
+  const vvipVisible = req.access.tier === 'vvip' || (await isFeatureEnabled('vvip_purchase'));
+  res.json({ rooms: await roomsForMember(req.user, req.access, { vvipVisible }), serverTime: new Date().toISOString() });
 }));
 
 // ---------------------------------------------------------------- Announcements

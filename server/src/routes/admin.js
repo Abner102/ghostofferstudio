@@ -16,6 +16,7 @@ import {
 import { emailConfigured, explainEmailError, missingEmailSettings, renderEmail, retryEmailLog, senderAddress, sendEmail, verifyEmailTransport } from '../services/email.js';
 import { EMAIL_RE, kickQueue, quotaStatus } from '../services/campaigns.js';
 import { runSchedulerTick } from '../services/scheduler.js';
+import { sendPaymentEmails } from '../services/receipts.js';
 import { invalidateSiteCache } from '../services/cms.js';
 import { cloudinaryConfigured } from '../services/cloudinary.js';
 import contentRoutes from './admin-content.js';
@@ -24,6 +25,7 @@ import campaignRoutes from './admin-campaigns.js';
 import announcementRoutes from './admin-announcements.js';
 import videoRoutes from './admin-videos.js';
 import featureCardRoutes from './admin-feature-cards.js';
+import liveRoutes from './admin-live.js';
 
 const router = Router();
 // Every admin route requires a logged-in Super Admin. Checked on the server for every request.
@@ -40,6 +42,7 @@ router.use(campaignRoutes);
 router.use(announcementRoutes);
 router.use(videoRoutes);
 router.use(featureCardRoutes);
+router.use(liveRoutes);
 
 const pageParams = (q) => {
   const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 200);
@@ -301,8 +304,9 @@ router.post('/payments/:id/approve', ah(async (req, res) => {
     title: `Your ${payment.tier.toUpperCase()} membership is active`,
     body: 'Hello {{name}}, your payment has been reviewed and your membership is now active.',
     category: 'payment', audience: 'user', targetUserId: payment.user_id, linkUrl: '/dashboard', createdBy: req.user.id,
-    sendPush: true, triggerKey: `payment-success:${payment.id}`,
+    sendPush: true, sendEmail: false, triggerKey: `payment-success:${payment.id}`,
   });
+  await sendPaymentEmails(payment, 'success', { alertAdmins: false });
   await audit(req, 'payment.approved', 'payment', id, { tier: payment.tier });
   res.json({ ok: true });
 }));

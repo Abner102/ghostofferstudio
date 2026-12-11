@@ -663,3 +663,20 @@ ALTER TABLE notification_rules ADD COLUMN IF NOT EXISTS send_push BOOLEAN NOT NU
 ALTER TABLE content_videos ADD COLUMN IF NOT EXISTS notify_push BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE announcements ADD COLUMN IF NOT EXISTS send_push BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE announcements ADD COLUMN IF NOT EXISTS push_notification_id UUID REFERENCES notifications(id) ON DELETE SET NULL;
+
+-- Live rooms: one each for Everyone, Free, VIP and VVIP members.
+CREATE TABLE IF NOT EXISTS live_rooms (
+  room_key     TEXT PRIMARY KEY CHECK (room_key IN ('everyone', 'free', 'vip', 'vvip')),
+  title        TEXT NOT NULL,
+  description  TEXT,
+  youtube_url  TEXT,
+  room_url     TEXT,
+  room_label   TEXT,
+  start_at     TIMESTAMPTZ,
+  show_chat    BOOLEAN NOT NULL DEFAULT TRUE,
+  is_live      BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO live_rooms (room_key, title) VALUES
+  ('everyone', 'Live for everyone'), ('free', 'Free members live'), ('vip', 'VIP live room'), ('vvip', 'VVIP live room')
+  ON CONFLICT (room_key) DO NOTHING;

@@ -46,7 +46,7 @@ function PushStatus() {
           </div>
           <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${data.configured ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700'}`}>{data.configured ? 'Ready' : 'Off'}</span>
         </div>
-        {!data.configured && <div className="mt-3"><Notice tone="gold">Missing on the server: <strong>{data.missing.join(', ')}</strong>. Add them in Render → Environment, and <strong>VITE_ONESIGNAL_APP_ID</strong> in Vercel, then redeploy.</Notice></div>}
+        {!data.configured && <div className="mt-3"><Notice tone="gold">Missing on the server: <strong>{data.missing.join(', ')}</strong>. Add them in Render → Environment, together with <strong>VITE_ONESIGNAL_APP_ID</strong> (same value as ONESIGNAL_APP_ID), then redeploy.</Notice></div>}
         <p className="mt-3 text-xs text-slate-500">Last 30 days: {data.last30.total} push notification(s), {data.last30.sent} sent, {data.last30.failed} failed.</p>
         <button className="btn btn-outline btn-sm mt-3" onClick={test} disabled={busy || !data.configured}>{busy ? <Spinner className="h-4 w-4" /> : <Send className="h-4 w-4" />} Send a test push to my devices</button>
       </div>

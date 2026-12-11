@@ -1,12 +1,13 @@
 import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
-  BarChart3, Bell, CalendarRange, Clapperboard, Layers, LayoutGrid, PieChart, PlusSquare, ClipboardList, CreditCard, Crown, Eye, Film, FolderOpen,
+  BarChart3, Bell, CalendarRange, Clapperboard, Layers, LayoutGrid, PieChart, PlusSquare, Radio, ClipboardList, CreditCard, Crown, Eye, Film, FolderOpen,
   History, ImageIcon, Inbox, Megaphone, PenSquare, ShieldOff, Activity, LayoutTemplate, LogOut, Mail, Menu, MessageCircle, MessageCircleQuestion, Plug, ToggleRight,
   Newspaper, Send, Users, Video, X,
 } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import { Logo, PageLoader } from '../../components/ui';
+import InstallApp from '../../components/InstallApp';
 
 const GROUPS = [
   ['Overview', [['/admin', 'Dashboard', BarChart3, true]]],
@@ -24,6 +25,7 @@ const GROUPS = [
     ['/admin/feature-cards', 'Feature catalogue', LayoutGrid],
   ]],
   ['Training', [
+    ['/admin/live', 'Live rooms', Radio],
     ['/admin/programs', 'Programs & schedule', CalendarRange],
     ['/admin/videos', 'Video centre', Video],
     ['/admin/recordings', 'Recordings', Film],
@@ -83,6 +85,7 @@ export default function AdminLayout() {
       </div>
       <div className="space-y-1 border-t border-white/10 p-3">
         <a href="/?preview=1" target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-gold-300 hover:bg-white/10"><Eye className="h-4 w-4" /> Preview website</a>
+        <InstallApp className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-white/10" />
         <p className="truncate px-3 text-xs text-slate-500">{user.email}</p>
         <button onClick={logout} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-white/10"><LogOut className="h-4 w-4" /> Log out</button>
       </div>
@@ -102,7 +105,7 @@ export default function AdminLayout() {
         </div>
       )}
       <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur lg:hidden">
+        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white/90 px-4 pb-3 pt-[max(.75rem,env(safe-area-inset-top))] backdrop-blur lg:hidden">
           <button onClick={() => setOpen(true)} aria-label="Open menu"><Menu className="h-6 w-6 text-slate-700" /></button>
           <span className="text-sm font-bold text-slate-900">Super Admin</span>
           <a href="/?preview=1" target="_blank" rel="noopener noreferrer" aria-label="Preview website"><Eye className="h-5 w-5 text-slate-700" /></a>

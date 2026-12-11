@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Eye, Mail, Menu, MessageCircle, X } from 'lucide-react';
 import { Logo, RichText } from './ui';
+import InstallApp from './InstallApp';
 import { useSite } from '../lib/site';
 import { homePathFor, useAuth } from '../lib/auth';
 
@@ -88,6 +89,7 @@ export function PublicFooter() {
           {(f.links || []).map((l) => (
             <a key={`${l.label}${l.url}`} href={l.url} className="block text-slate-600 hover:text-slate-900" {...(l.url?.startsWith('http') ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{l.label}</a>
           ))}
+          <InstallApp className="btn btn-outline btn-sm" />
         </div>
       </div>
       <div className="border-t border-slate-200 py-4 text-center text-xs text-slate-500">

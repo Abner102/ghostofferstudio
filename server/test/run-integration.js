@@ -597,6 +597,59 @@ await test('admin can approve a payment held for review', async () => {
   expectStatus(await api('POST', `/api/admin/payments/${p.id}/approve`, { token: admin }), 200);
   assert.equal(await tierOf(vvipLate), 'vvip');
 });
+await test('payment emails: one receipt per payment with amount and reference, and an alert to the admin', async () => {
+  const { rows } = await pool.query(
+    `SELECT p.id, p.reference, u.email, u.id AS user_id FROM payments p JOIN users u ON u.id = p.user_id WHERE p.status = 'success' AND p.verified_via <> 'admin'`,
+  );
+  assert.ok(rows.length > 0);
+  const { rows: logs } = await pool.query(`SELECT to_email, subject, template FROM email_logs WHERE template IN ('payment', 'payment_receipt', 'payment_alert')`);
+  assert.equal(logs.filter((l) => l.template === 'payment').length, 0, 'no second, older-style payment email');
+  const p = rows[0];
+  assert.equal(logs.filter((l) => l.template === 'payment_receipt' && l.to_email === p.email && /^Payment receipt/.test(l.subject)).length,
+    rows.filter((r) => r.user_id === p.user_id).length);
+  assert.equal(logs.filter((l) => l.template === 'payment_alert' && l.to_email === 'admin@example.com' && /^New payment/.test(l.subject)).length, rows.length);
+  assert.ok(logs.some((l) => l.template === 'payment_alert' && /needs your review/.test(l.subject)));
+  const { jsonOutbox } = await import('../src/services/email.js');
+  const mail = jsonOutbox.find((m) => /^Payment receipt/.test(m.subject) && m.text.includes(rows.find((r) => r.email === m.to[0])?.reference));
+  assert.match(mail.text, /₦(10,000|325,000)/);
+});
+await test('live rooms: each group gets only its own links, only while the room is open', async () => {
+  const put = (key, body) => api('PUT', `/api/admin/live-rooms/${key}`, { token: admin, body: { title: `${key} room`, ...body } });
+  const rooms = async (token) => Object.fromEntries((await api('GET', '/api/member/live', { token })).body.rooms.map((r) => [r.key, r]));
+  expectStatus(await api('GET', '/api/admin/live-rooms', { token: freeUser }), 403);
+  expectStatus(await put('vip', { youtube_url: 'https://www.youtube.com/@mychannel/live' }), 400);
+  expectStatus(await put('vip', { room_url: 'javascript:alert(1)' }), 400);
+  expectStatus(await api('POST', '/api/admin/live-rooms/everyone/open', { token: admin, body: {} }), 400);
+  const ids = { everyone: 'everyone_01', free: 'free_room_1', vip: 'vip_room_01', vvip: 'vvip_room_1' };
+  const urls = { everyone: 'https://youtu.be/everyone_01?si=x', free: 'https://www.youtube.com/live/free_room_1?feature=share', vip: 'https://m.youtube.com/watch?v=vip_room_01', vvip: 'https://studio.youtube.com/video/vvip_room_1/livestreaming' };
+  for (const k of Object.keys(ids)) expectStatus(await put(k, { youtube_url: urls[k], room_url: `https://meet.example.com/${k}-room`, start_at: hours(2) }), 200);
+  const before = await rooms(vipUser); // scheduled, not open yet
+  assert.equal(before.everyone.is_live, false);
+  assert.equal(before.everyone.youtube_id, null);
+  assert.equal(before.everyone.room_url, null);
+  for (const k of Object.keys(ids)) expectStatus(await api('POST', `/api/admin/live-rooms/${k}/open`, { token: admin, body: { notify: k === 'vip' } }), 200);
+  expectStatus(await api('POST', '/api/admin/live-rooms/vip/open', { token: admin, body: { notify: true } }), 200);
+  const free = await rooms(freeUser);
+  assert.equal(free.everyone.youtube_id, ids.everyone);
+  assert.equal(free.free.youtube_id, ids.free);
+  assert.equal(free.vip.locked, true);
+  assert.equal(free.vvip, undefined, 'VVIP is hidden while it is not on sale');
+  assert.ok(!JSON.stringify(free).includes('vip-room') && !JSON.stringify(free).includes(ids.vip));
+  const vvip = await rooms(vipUser); // this member was upgraded to VVIP above
+  assert.equal(vvip.vip.youtube_id, ids.vip);
+  assert.equal(vvip.vvip.room_url, 'https://meet.example.com/vvip-room');
+  assert.equal(vvip.free, undefined);
+  await pool.query(`UPDATE memberships SET tier = 'vip' WHERE user_id = (SELECT id FROM users WHERE email = (SELECT email FROM users WHERE id = (SELECT user_id FROM memberships WHERE tier = 'vvip' AND source = 'payment' LIMIT 1)))`);
+  assert.equal((await rooms(vipUser)).vvip, undefined);
+  assert.equal((await rooms(vipUser)).vip.youtube_id, ids.vip);
+  await pool.query(`UPDATE memberships SET tier = 'vvip' WHERE tier = 'vip' AND user_id = (SELECT user_id FROM payments WHERE tier = 'vvip' AND status = 'success' AND verified_via <> 'admin' LIMIT 1)`);
+  assert.equal(await tierOf(vipUser), 'vvip');
+  await new Promise((r) => setTimeout(r, 500));
+  const { rows: sent } = await pool.query(`SELECT audience FROM notifications WHERE title = 'We are live: vip room'`);
+  assert.deepEqual(sent, [{ audience: 'vip_and_above' }], 'told once, VIP and VVIP only');
+  for (const k of Object.keys(ids)) expectStatus(await api('POST', `/api/admin/live-rooms/${k}/close`, { token: admin }), 200);
+  assert.deepEqual(await rooms(vipUser), {});
+});
 await test('admin VVIP page lists VVIP members', async () => {
   const r = await api('GET', '/api/admin/vvip', { token: admin });
   assert.equal(r.body.active, false);

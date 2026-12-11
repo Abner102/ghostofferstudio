@@ -1,14 +1,16 @@
 import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
-  Bell, BookOpen, CalendarDays, Clapperboard, ClipboardList, Crown, FolderDown, Home, LayoutGrid, LogOut, Megaphone, Menu, MessageCircleQuestion, Settings, X,
+  Bell, BookOpen, CalendarDays, Clapperboard, ClipboardList, Crown, FolderDown, Home, LayoutGrid, LogOut, Megaphone, Menu, MessageCircleQuestion, Radio, Settings, X,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { Logo, TierBadge, PageLoader } from '../../components/ui';
+import InstallApp from '../../components/InstallApp';
 
 const NAV = [
   ['/dashboard', 'Overview', Home, true],
+  ['/dashboard/live', 'Live', Radio],
   ['/dashboard/features', 'All features', LayoutGrid],
   ['/dashboard/program', 'Program schedule', CalendarDays],
   ['/dashboard/lessons', 'Video lessons', Clapperboard],
@@ -27,6 +29,7 @@ export default function MemberLayout() {
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
   const [annUnread, setAnnUnread] = useState(0);
+  const [live, setLive] = useState(false);
   const location = useLocation();
 
   useEffect(() => { setOpen(false); }, [location.pathname]);
@@ -34,9 +37,11 @@ export default function MemberLayout() {
     let alive = true;
     const load = () => api('/member/notifications').then((r) => alive && setUnread(r.notifications.filter((n) => !n.read_at).length)).catch(() => {});
     const loadAnn = () => api('/member/announcements/unread-count').then((r) => alive && setAnnUnread(r.unread)).catch(() => {});
+    const loadLive = () => api('/member/live').then((r) => alive && setLive(r.rooms.some((x) => x.is_live && !x.locked))).catch(() => {});
     load();
     loadAnn();
-    const t = setInterval(() => { load(); loadAnn(); }, 60_000);
+    loadLive();
+    const t = setInterval(() => { load(); loadAnn(); loadLive(); }, 60_000);
     // Announcement pages tell the layout when something was marked as read.
     window.addEventListener('announcements:read', loadAnn);
     return () => { alive = false; clearInterval(t); window.removeEventListener('announcements:read', loadAnn); };
@@ -58,6 +63,7 @@ export default function MemberLayout() {
                 ? premium ? 'bg-gold-400 text-slate-900' : 'bg-brand-blue text-white'
                 : premium ? 'text-slate-300 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-100'}`}>
               <Icon className="h-4 w-4" /> <span className="flex-1">{label}</span>
+              {to === '/dashboard/live' && live && <span className="rounded-full bg-red-600 px-1.5 text-[10px] font-bold text-white">LIVE</span>}
               {to === '/dashboard/notifications' && unread > 0 && <span className="rounded-full bg-red-500 px-1.5 text-xs font-bold text-white">{unread}</span>}
               {to === '/dashboard/announcements' && annUnread > 0 && <span className="rounded-full bg-red-500 px-1.5 text-xs font-bold text-white" aria-label={`${annUnread} unread announcements`}>{annUnread}</span>}
             </NavLink>
@@ -65,6 +71,7 @@ export default function MemberLayout() {
         ))}
       </ul>
       <div className="p-3">
+        <InstallApp className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${premium ? 'text-gold-300 hover:bg-white/10' : 'text-brand-blue hover:bg-slate-100'}`} />
         <button onClick={logout} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${premium ? 'text-slate-300 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-100'}`}>
           <LogOut className="h-4 w-4" /> Log out
         </button>
@@ -87,7 +94,7 @@ export default function MemberLayout() {
         </div>
       )}
       <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur lg:hidden">
+        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white/90 px-4 pb-3 pt-[max(.75rem,env(safe-area-inset-top))] backdrop-blur lg:hidden">
           <button onClick={() => setOpen(true)} aria-label="Open menu"><Menu className="h-6 w-6 text-slate-700" /></button>
           <Logo />
           <NavLink to="/dashboard/notifications" className="relative" aria-label="Notifications">

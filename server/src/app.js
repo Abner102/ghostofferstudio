@@ -117,7 +117,7 @@ function serveWebsite(app) {
     setHeaders(res, filePath) {
       const rel = path.relative(webDist, filePath).split(path.sep).join('/');
       if (rel.startsWith('assets/')) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-      else if (rel.startsWith('push/onesignal/')) res.setHeader('Cache-Control', 'no-cache');
+      else if (rel.startsWith('push/onesignal/') || rel === 'sw.js') res.setHeader('Cache-Control', 'no-cache');
       else if (rel === 'manifest.webmanifest') {
         res.setHeader('Cache-Control', 'no-cache');
         res.setHeader('Content-Type', 'application/manifest+json');

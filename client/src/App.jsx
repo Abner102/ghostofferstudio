@@ -27,6 +27,7 @@ const Dashboard = lazy(() => import('./pages/member/Dashboard'));
 const VideoLessons = lazy(() => import('./pages/member/VideoLessons'));
 const FeatureCatalogue = lazy(() => import('./components/FeatureCatalogue'));
 const AnnouncementsPage = lazy(() => import('./pages/member/Announcements'));
+const LiveRooms = lazy(() => import('./pages/member/LiveRooms'));
 const AssignmentsPage = named(memberPages, 'AssignmentsPage');
 const LibraryPage = named(memberPages, 'LibraryPage');
 const NotificationsPage = named(memberPages, 'NotificationsPage');
@@ -51,6 +52,7 @@ const system = () => import('./pages/admin/AdminSystem');
 const campaigns = () => import('./pages/admin/AdminCampaigns');
 const contentVideos = () => import('./pages/admin/AdminVideos');
 const AdminAnnouncements = lazy(() => import('./pages/admin/AdminAnnouncements'));
+const AdminLive = lazy(() => import('./pages/admin/AdminLive'));
 const AdminMessages = lazy(() => import('./pages/admin/AdminMessages'));
 const AdminFeatureCards = lazy(() => import('./pages/admin/AdminFeatureCards'));
 const pick = (loader, name) => lazy(() => loader().then((m) => ({ default: m[name] })));
@@ -117,6 +119,7 @@ export default function App() {
 
         <Route path="/dashboard" element={<RequireMember><MemberLayout /></RequireMember>}>
           <Route index element={<Dashboard />} />
+          <Route path="live" element={<LiveRooms />} />
           <Route path="program" element={<ProgramPage />} />
           <Route path="library" element={<LibraryPage />} />
           <Route path="lessons" element={<VideoLessons />} />
@@ -145,6 +148,7 @@ export default function App() {
           <Route path="content" element={<A.Content />} />
           <Route path="media" element={<A.MediaLibrary />} />
           <Route path="community" element={<A.Community />} />
+          <Route path="live" element={<AdminLive />} />
           <Route path="messages" element={<AdminMessages />} />
           <Route path="announcements" element={<AdminAnnouncements />} />
           <Route path="notifications" element={<A.Notifications />} />

@@ -5,6 +5,7 @@ import { HttpError, notFound } from '../utils/http.js';
 import { isFeatureEnabled } from './settings.js';
 import { tierRank } from './access.js';
 import { createNotification } from './notifications.js';
+import { sendPaymentEmails } from './receipts.js';
 
 export const paystackConfigured = () => Boolean(config.paystack.secretKey);
 
@@ -142,10 +143,12 @@ export async function fulfillPayment(reference, data, via) {
       audience: 'user',
       targetUserId: outcome.payment.user_id,
       linkUrl: '/dashboard',
+      sendEmail: false, // the receipt below is the email
       // Only reached after Paystack verified the payment and the membership was granted, once per payment.
       sendPush: true,
       triggerKey: `payment-success:${outcome.payment.id}`,
     }).catch((err) => console.error('[payments] notify failed', err.message));
+    await sendPaymentEmails(outcome.payment, 'success');
     await query(
       `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, details)
        VALUES ($1, 'membership.upgraded_by_payment', 'payment', $2, $3::jsonb)`,
@@ -164,6 +167,7 @@ export async function fulfillPayment(reference, data, via) {
       sendPush: true,
       triggerKey: `payment-review:${outcome.payment.id}`,
     }).catch((err) => console.error('[payments] review notify failed', err.message));
+    await sendPaymentEmails(outcome.payment, 'review');
     await query(
       `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, details)
        VALUES ($1, 'payment.needs_review', 'payment', $2, $3::jsonb)`,
