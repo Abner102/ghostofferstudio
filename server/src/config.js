@@ -21,6 +21,18 @@ function cleanSender(value) {
 
 const isProduction = process.env.NODE_ENV === 'production';
 
+// The live site. On Render, a missing or "localhost" address (copied from a computer's .env) would send members
+// back to their own machine after paying, so the live address is used instead.
+const LIVE_SITE = 'https://ghostofferstudio.com';
+const LIVE_ONESIGNAL_APP_ID = '9d40a781-5564-44e4-b377-a4ab8dc6dd10'; // public; it works only on LIVE_SITE
+const onRender = process.env.RENDER === 'true';
+function siteUrl(value, local) {
+  const url = String(value || '').trim().replace(/\/+$/, '');
+  if (onRender && (!url || /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(url))) return LIVE_SITE;
+  return url || local;
+}
+const frontendUrl = siteUrl(process.env.FRONTEND_URL, 'http://localhost:5173');
+
 export const config = {
   isProduction,
   port: Number(process.env.PORT || 4000),
@@ -36,13 +48,14 @@ export const config = {
     return secret;
   })(),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
-  // Comma separated list of allowed browser origins (your Vercel domain).
-  frontendUrl: (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, ''),
-  corsOrigins: (process.env.CORS_ORIGINS || process.env.FRONTEND_URL || 'http://localhost:5173')
+  onRender,
+  frontendUrl,
+  // Comma separated list of allowed browser origins (default: the website's own address).
+  corsOrigins: (process.env.CORS_ORIGINS || frontendUrl)
     .split(',')
     .map((o) => o.trim().replace(/\/$/, ''))
     .filter(Boolean),
-  publicApiUrl: (process.env.PUBLIC_API_URL || `http://localhost:${process.env.PORT || 4000}`).replace(/\/$/, ''),
+  publicApiUrl: siteUrl(process.env.PUBLIC_API_URL, `http://localhost:${process.env.PORT || 4000}`),
   paystack: {
     secretKey: process.env.PAYSTACK_SECRET_KEY || '',
     publicKey: process.env.PAYSTACK_PUBLIC_KEY || '',
@@ -72,7 +85,7 @@ export const config = {
   // Web push through OneSignal. The App ID is public (the browser gets the same value as VITE_ONESIGNAL_APP_ID);
   // the REST API key is private and is only ever used here, on the server.
   onesignal: {
-    appId: (process.env.ONESIGNAL_APP_ID || '').trim(),
+    appId: (process.env.ONESIGNAL_APP_ID || (onRender ? LIVE_ONESIGNAL_APP_ID : '')).trim(),
     restApiKey: (process.env.ONESIGNAL_REST_API_KEY || '').trim(),
     apiUrl: (process.env.ONESIGNAL_API_URL || 'https://api.onesignal.com').replace(/\/+$/, ''),
   },

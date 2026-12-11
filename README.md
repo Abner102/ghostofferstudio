@@ -62,9 +62,9 @@ and everything else works as before.
    Choose **Custom Code** setup (the site shows its own invitation, so turn off OneSignal's automatic prompts),
    upload a default notification icon (256×256 PNG; `client/public/icons/icon-512.png` works).
 2. Under *Advanced* (service worker), set path `/push/onesignal/`, file `OneSignalSDKWorker.js`, scope `/push/onesignal/`.
-3. **Vercel** → Environment: `VITE_ONESIGNAL_APP_ID` = the App ID. Redeploy.
-4. **Render** → Environment: `ONESIGNAL_APP_ID` = the same App ID, `ONESIGNAL_REST_API_KEY` = the REST API key
-   (secret: only here, never in the client). Redeploy.
+3. The live site's App ID is built in. To use another OneSignal app, set `VITE_ONESIGNAL_APP_ID` (while building)
+   and `ONESIGNAL_APP_ID` (server) to its App ID.
+4. **Render** → Environment: `ONESIGNAL_REST_API_KEY` = the REST API key (secret: only here, never in the client).
 5. Super Admin → Notifications: the card shows **Ready**. Enable notifications on your device and press
    **Send a test push to my devices**.
 

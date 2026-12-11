@@ -597,6 +597,16 @@ await test('admin can approve a payment held for review', async () => {
   expectStatus(await api('POST', `/api/admin/payments/${p.id}/approve`, { token: admin }), 200);
   assert.equal(await tierOf(vvipLate), 'vvip');
 });
+await test('on Render a missing or localhost site address becomes the live domain; a real address is kept', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const read = (env) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
+    "const { config: c } = await import('./src/config.js'); process.stdout.write('@@' + JSON.stringify([c.frontendUrl, c.publicApiUrl, c.corsOrigins]))"],
+  { cwd: new URL('..', import.meta.url), env: { ...process.env, CORS_ORIGINS: '', ...env } }).toString().split('@@')[1]);
+  const live = 'https://ghostofferstudio.com';
+  assert.deepEqual(read({ RENDER: 'true', FRONTEND_URL: 'http://localhost:5173', PUBLIC_API_URL: '' }), [live, live, [live]]);
+  assert.equal(read({ RENDER: 'true', FRONTEND_URL: 'https://other.example.com/' })[0], 'https://other.example.com');
+  assert.equal(read({ RENDER: '', FRONTEND_URL: 'http://localhost:5173' })[0], 'http://localhost:5173');
+});
 await test('payment emails: one receipt per payment with amount and reference, and an alert to the admin', async () => {
   const { rows } = await pool.query(
     `SELECT p.id, p.reference, u.email, u.id AS user_id FROM payments p JOIN users u ON u.id = p.user_id WHERE p.status = 'success' AND p.verified_via <> 'admin'`,

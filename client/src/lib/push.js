@@ -10,7 +10,9 @@
 //   replaces or clashes with another service worker of the site.
 import { api } from './api';
 
-const APP_ID = (import.meta.env.VITE_ONESIGNAL_APP_ID || '').trim();
+// The live site's App ID is the default in production builds; VITE_ONESIGNAL_APP_ID replaces it.
+const LIVE_APP_ID = import.meta.env.PROD ? '9d40a781-5564-44e4-b377-a4ab8dc6dd10' : '';
+const APP_ID = (import.meta.env.VITE_ONESIGNAL_APP_ID || LIVE_APP_ID).trim();
 const SDK_URL = 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js';
 const SW_PATH = 'push/onesignal/OneSignalSDKWorker.js';
 const SW_SCOPE = '/push/onesignal/';
@@ -72,6 +74,8 @@ export function loadPush() {
             appId: APP_ID,
             serviceWorkerPath: SW_PATH,
             serviceWorkerParam: { scope: SW_SCOPE },
+            // Needed when the OneSignal app is set up as "Typical site": otherwise its dashboard's worker path is used.
+            serviceWorkerOverrideForTypical: true,
             allowLocalhostAsSecureOrigin: window.location.hostname === 'localhost',
             autoResubscribe: true,
             notifyButton: { enable: false },

@@ -112,6 +112,16 @@ function serveWebsite(app) {
     app.get('/', (_req, res) => res.json({ name: 'Ghost Offers Partner API', status: 'ok' }));
     return;
   }
+  // One address for everyone: pages opened on the *.onrender.com address move to the real domain. Push
+  // notifications work only there, and a login or installed app belongs to one address.
+  app.use((req, res, next) => {
+    const isPage = req.method === 'GET' && !path.extname(req.path);
+    if (!config.onRender || !isPage || !req.hostname.endsWith('.onrender.com')) return next();
+    const target = new URL(config.frontendUrl);
+    if (target.hostname.endsWith('.onrender.com')) return next();
+    res.setHeader('Cache-Control', 'no-cache');
+    return res.redirect(302, `${target.origin}/${req.originalUrl.replace(/^\/+/, '')}`);
+  });
   app.use(express.static(webDist, {
     index: false,
     setHeaders(res, filePath) {
