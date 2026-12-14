@@ -60,6 +60,7 @@ export function createApp() {
   });
 
   app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '10kb' }));
   app.use('/api', rateLimit({
     windowMs: 60_000,
     limit: Number(process.env.API_RATE_LIMIT || 300),
@@ -93,18 +94,27 @@ export function createApp() {
   app.use('/api/auth', authRoutes);
   app.use('/api/oauth', oauthMcpRoutes);
   app.use('/api/mcp', oauthMcpRoutes);
+  app.use('/mcp', oauthMcpRoutes);
+  app.get(['/mcp', '/api/mcp', '/api/mcp/openai', '/api/mcp/claude'], (_req, res) => res.set('Allow', 'POST').status(405).end());
   app.get('/.well-known/oauth-authorization-server', (_req, res) => res.json({
     issuer: config.mcp.issuerUrl.replace(/\/$/, ''),
     authorization_endpoint: `${config.mcp.issuerUrl.replace(/\/$/, '')}/api/oauth/authorize`,
     token_endpoint: `${config.mcp.issuerUrl.replace(/\/$/, '')}/api/oauth/token`,
     registration_endpoint: `${config.mcp.issuerUrl.replace(/\/$/, '')}/api/oauth/register`,
+    authorization_response_iss_parameter_supported: true,
     response_types_supported: ['code'], response_modes_supported: ['query'], grant_types_supported: ['authorization_code', 'refresh_token'],
-    code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], scopes_supported: ['agents:read', 'agents:run', 'agents:configure', 'subscriptions:read'], client_id_metadata_document_supported: false,
+    code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], scopes_supported: ['agents:read', 'agents:run', 'agents:configure', 'subscriptions:read'], client_id_metadata_document_supported: true,
   }));
-  for (const provider of ['openai', 'claude']) app.get(`/.well-known/oauth-protected-resource/api/mcp/${provider}`, (_req, res) => res.json({
-    resource: `${config.mcp.issuerUrl.replace(/\/$/, '')}/api/mcp/${provider}`,
-    authorization_servers: [config.mcp.issuerUrl.replace(/\/$/, '')], bearer_methods_supported: ['header'], scopes_supported: ['agents:read', 'agents:run', 'agents:configure', 'subscriptions:read'],
-  }));
+  const mcpScopes = ['agents:read', 'agents:run', 'agents:configure', 'subscriptions:read'];
+  const resourceMetadata = (resource) => ({
+    resource,
+    authorization_servers: [config.mcp.issuerUrl.replace(/\/$/, '')], bearer_methods_supported: ['header'], scopes_supported: mcpScopes,
+  });
+  // RFC 9728 path-aware metadata for https://api.ghostofferstudio.com/mcp,
+  // plus metadata URLs retained for integrations using the earlier /api/mcp/* routes.
+  app.get('/.well-known/oauth-protected-resource/mcp', (_req, res) => res.json(resourceMetadata(`${config.mcp.issuerUrl.replace(/\/$/, '')}/mcp`)));
+  app.get('/.well-known/oauth-protected-resource/api/mcp/openai', (_req, res) => res.json(resourceMetadata(`${config.mcp.issuerUrl.replace(/\/$/, '')}/api/mcp/openai`)));
+  app.get('/.well-known/oauth-protected-resource/api/mcp/claude', (_req, res) => res.json(resourceMetadata(`${config.mcp.issuerUrl.replace(/\/$/, '')}/api/mcp/claude`)));
   app.use('/api/public', publicRoutes);
   app.use('/api/onboarding', onboardingRoutes);
   app.use('/api/member', memberRoutes);

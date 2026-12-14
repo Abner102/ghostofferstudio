@@ -114,6 +114,10 @@ Object.assign(process.env, {
   DATABASE_SSL: 'false',
   DATABASE_POOL_MAX: '1',
   JWT_SECRET: 'integration-test-secret-that-is-long-enough-123',
+  MCP_TOKEN_SECRET: 'integration-mcp-token-secret-that-is-long-enough-123',
+  MCP_ISSUER_URL: 'http://localhost:4000',
+  MCP_ACCESS_TOKEN_SECONDS: '900',
+  MCP_REFRESH_TOKEN_DAYS: '30',
   FRONTEND_URL: 'http://localhost:5173',
   PAYSTACK_SECRET_KEY: PAYSTACK_SECRET,
   PAYSTACK_PUBLIC_KEY: 'pk_test_integration',
@@ -152,9 +156,10 @@ await new Promise((r) => apiServer.once('listening', r));
 const BASE = `http://127.0.0.1:${apiServer.address().port}`;
 
 // ------------------------------------------------------------ Helpers
-async function api(method, path, { token, body, headers = {}, raw } = {}) {
+async function api(method, path, { token, body, headers = {}, raw, redirect } = {}) {
   const res = await fetch(`${BASE}${path}`, {
     method,
+    ...(redirect ? { redirect } : {}),
     headers: {
       ...(body !== undefined && !raw ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -165,7 +170,7 @@ async function api(method, path, { token, body, headers = {}, raw } = {}) {
   const text = await res.text();
   let json = null;
   try { json = JSON.parse(text); } catch { json = text; }
-  return { status: res.status, body: json };
+  return { status: res.status, body: json, headers: res.headers };
 }
 
 let passed = 0;
@@ -2276,38 +2281,128 @@ console.log('Feature catalogue');
     expectStatus(await api('DELETE', `/api/admin/ghost-ai/folders/${root.body.item.id}`, { token: admin }), 200);
   });
 
-  await test('OAuth PKCE connection, MCP tools, resource audience and revocation', async () => {
+  await test('ChatGPT OAuth discovery, CIMD, PKCE, refresh rotation, Streamable HTTP and revocation', async () => {
     const member = await register('MCP User', 'mcp.user@example.com');
+    const authMetadata = await api('GET', '/.well-known/oauth-authorization-server');
+    expectStatus(authMetadata, 200);
+    assert.equal(authMetadata.body.issuer, 'http://localhost:4000');
+    assert.equal(authMetadata.body.authorization_endpoint, 'http://localhost:4000/api/oauth/authorize');
+    assert.equal(authMetadata.body.token_endpoint, 'http://localhost:4000/api/oauth/token');
+    assert.equal(authMetadata.body.authorization_response_iss_parameter_supported, true);
+    assert.equal(authMetadata.body.client_id_metadata_document_supported, true);
+    assert.ok(authMetadata.body.code_challenge_methods_supported.includes('S256'));
+    assert.deepEqual(authMetadata.body.token_endpoint_auth_methods_supported, ['none']);
+
+    const resource = 'http://localhost:4000/mcp';
+    const protectedMetadata = await api('GET', '/.well-known/oauth-protected-resource/mcp');
+    expectStatus(protectedMetadata, 200);
+    assert.equal(protectedMetadata.body.resource, resource);
+    assert.deepEqual(protectedMetadata.body.authorization_servers, [authMetadata.body.issuer]);
+    const unauthenticated = await api('POST', '/mcp', { body: { jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-03-26' } } });
+    expectStatus(unauthenticated, 401);
+    assert.match(unauthenticated.headers.get('www-authenticate'), /resource_metadata="http:\/\/localhost:4000\/\.well-known\/oauth-protected-resource\/mcp"/);
+    expectStatus(await api('GET', '/mcp'), 405);
+
     const registered = await api('POST', '/api/oauth/register', { body: {
       client_name: 'MCP Integration Test', redirect_uris: ['http://localhost:4321/callback'],
     } });
     expectStatus(registered, 201);
     const verifier = crypto.randomBytes(32).toString('base64url');
     const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
-    const resource = 'http://localhost:4000/api/mcp/openai';
+    const authorizationRedirect = await api('GET', `/api/oauth/authorize?${new URLSearchParams({
+      client_id: registered.body.client_id, redirect_uri: 'http://localhost:4321/callback', response_type: 'code', resource,
+      code_challenge: challenge, code_challenge_method: 'S256', state: 'chatgpt-state', scope: 'agents:read agents:run',
+    })}`, { redirect: 'manual' });
+    expectStatus(authorizationRedirect, 302);
+    const consentUrl = new URL(authorizationRedirect.headers.get('location'));
+    assert.equal(consentUrl.pathname, '/oauth/authorize');
+    assert.equal(consentUrl.searchParams.get('resource'), resource);
+    assert.equal(consentUrl.searchParams.get('state'), 'chatgpt-state');
     const consent = await api('POST', '/api/oauth/authorize', { token: member, body: {
       client_id: registered.body.client_id, redirect_uri: 'http://localhost:4321/callback', resource,
-      code_challenge: challenge, code_challenge_method: 'S256', state: 'test-state', approved: true,
+      code_challenge: challenge, code_challenge_method: 'S256', state: 'chatgpt-state', approved: true,
     } });
     expectStatus(consent, 200);
     const callback = new URL(consent.body.redirect);
-    assert.equal(callback.searchParams.get('state'), 'test-state');
-    const token = await api('POST', '/api/oauth/token', { body: {
+    assert.equal(callback.searchParams.get('state'), 'chatgpt-state');
+    assert.equal(callback.searchParams.get('iss'), authMetadata.body.issuer);
+    const wrongResource = await api('POST', '/api/oauth/token', { body: {
       grant_type: 'authorization_code', client_id: registered.body.client_id,
       redirect_uri: 'http://localhost:4321/callback', code: callback.searchParams.get('code'), code_verifier: verifier,
+      resource: 'http://localhost:4000/not-mcp',
+    } });
+    expectStatus(wrongResource, 400);
+    const token = await api('POST', '/api/oauth/token', { body: {
+      grant_type: 'authorization_code', client_id: registered.body.client_id,
+      redirect_uri: 'http://localhost:4321/callback', code: callback.searchParams.get('code'), code_verifier: verifier, resource,
     } });
     expectStatus(token, 200);
     assert.ok(token.body.refresh_token);
     expectStatus(await api('POST', '/api/oauth/token', { body: {
       grant_type: 'authorization_code', client_id: registered.body.client_id,
-      redirect_uri: 'http://localhost:4321/callback', code: callback.searchParams.get('code'), code_verifier: verifier,
+      redirect_uri: 'http://localhost:4321/callback', code: callback.searchParams.get('code'), code_verifier: verifier, resource,
     } }), 400);
-    const initialized = await api('POST', '/api/mcp/openai', { token: token.body.access_token, body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } } });
+    const streamHeaders = { Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-03-26' };
+    const initialized = await api('POST', '/mcp', { token: token.body.access_token, headers: streamHeaders, body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } } });
     expectStatus(initialized, 200);
-    const tools = await api('POST', '/api/mcp/openai', { token: token.body.access_token, body: { jsonrpc: '2.0', id: 2, method: 'tools/list' } });
+    assert.match(initialized.headers.get('content-type'), /application\/json/);
+    const tools = await api('POST', '/mcp', { token: token.body.access_token, headers: streamHeaders, body: { jsonrpc: '2.0', id: 2, method: 'tools/list' } });
     expectStatus(tools, 200);
     assert.ok(tools.body.result.tools.some((tool) => tool.name === 'run_agent'));
-    expectStatus(await api('POST', '/api/mcp/claude', { token: token.body.access_token, body: { jsonrpc: '2.0', id: 3, method: 'tools/list' } }), 401);
+    assert.ok(tools.body.result.tools.every((tool) => tool._meta.securitySchemes.some((scheme) => scheme.type === 'oauth2')));
+    expectStatus(await api('POST', '/mcp', { token: token.body.access_token, headers: { Accept: 'application/json' }, body: { jsonrpc: '2.0', id: 2.5, method: 'tools/list' } }), 406);
+    const refreshed = await api('POST', '/api/oauth/token', {
+      raw: new URLSearchParams({ grant_type: 'refresh_token', client_id: registered.body.client_id, refresh_token: token.body.refresh_token, resource }).toString(),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    });
+    expectStatus(refreshed, 200);
+    assert.notEqual(refreshed.body.refresh_token, token.body.refresh_token);
+    expectStatus(await api('POST', '/api/oauth/token', { body: { grant_type: 'refresh_token', client_id: registered.body.client_id, refresh_token: token.body.refresh_token, resource } }), 400);
+    expectStatus(await api('POST', '/mcp', { token: refreshed.body.access_token, headers: streamHeaders, body: { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'list_available_agents', arguments: {} } } }), 200);
+
+    // ChatGPT's current CIMD path skips /register. Stub only the public ChatGPT document
+    // fetch, then exercise authorization, consent and code exchange through the real routes.
+    const cimdUrl = 'https://chatgpt.com/oauth/client.json';
+    const actualFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' || input instanceof URL ? String(input) : input.url;
+      if (url === cimdUrl) return new Response(JSON.stringify({
+        client_id: cimdUrl, client_name: 'ChatGPT', client_uri: 'https://chatgpt.com',
+        redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'],
+        token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'], token_endpoint_auth_method: 'private_key_jwt',
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return actualFetch(input, init);
+    };
+    try {
+      const cimdVerifier = crypto.randomBytes(32).toString('base64url');
+      const cimdChallenge = crypto.createHash('sha256').update(cimdVerifier).digest('base64url');
+      const cimdAuthorization = await api('GET', `/api/oauth/authorize?${new URLSearchParams({
+        client_id: cimdUrl, redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect', response_type: 'code', resource,
+        code_challenge: cimdChallenge, code_challenge_method: 'S256', state: 'cimd-state',
+      })}`, { redirect: 'manual' });
+      expectStatus(cimdAuthorization, 302);
+      const cimdConsent = new URL(cimdAuthorization.headers.get('location'));
+      const consentResult = await api('POST', '/api/oauth/authorize', { token: member, body: {
+        client_id: cimdUrl, redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect', resource,
+        code_challenge: cimdChallenge, code_challenge_method: 'S256', state: cimdConsent.searchParams.get('state'), approved: true,
+      } });
+      expectStatus(consentResult, 200);
+      const cimdCallback = new URL(consentResult.body.redirect);
+      assert.equal(cimdCallback.searchParams.get('iss'), authMetadata.body.issuer);
+      const cimdToken = await api('POST', '/api/oauth/token', {
+        raw: new URLSearchParams({
+          grant_type: 'authorization_code', client_id: cimdUrl, redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect',
+          code: cimdCallback.searchParams.get('code'), code_verifier: cimdVerifier, resource,
+        }).toString(),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      });
+      expectStatus(cimdToken, 200);
+      assert.equal(cimdToken.headers.get('cache-control'), 'no-store');
+      assert.equal(cimdToken.headers.get('pragma'), 'no-cache');
+      expectStatus(await api('POST', '/mcp', { token: cimdToken.body.access_token, headers: streamHeaders, body: { jsonrpc: '2.0', id: 4, method: 'tools/list' } }), 200);
+    } finally { globalThis.fetch = actualFetch; }
+
+    expectStatus(await api('POST', '/api/mcp/claude', { token: token.body.access_token, body: { jsonrpc: '2.0', id: 5, method: 'tools/list' } }), 401);
     const claudeVerifier = crypto.randomBytes(32).toString('base64url');
     const claudeChallenge = crypto.createHash('sha256').update(claudeVerifier).digest('base64url');
     const claudeResource = 'http://localhost:4000/api/mcp/claude';
@@ -2319,13 +2414,13 @@ console.log('Feature catalogue');
     const claudeCode = new URL(claudeConsent.body.redirect).searchParams.get('code');
     const claudeToken = await api('POST', '/api/oauth/token', { body: {
       grant_type: 'authorization_code', client_id: registered.body.client_id,
-      redirect_uri: 'http://localhost:4321/callback', code: claudeCode, code_verifier: claudeVerifier,
+      redirect_uri: 'http://localhost:4321/callback', code: claudeCode, code_verifier: claudeVerifier, resource: claudeResource,
     } });
     expectStatus(claudeToken, 200);
-    const claudeTools = await api('POST', '/api/mcp/claude', { token: claudeToken.body.access_token, body: { jsonrpc: '2.0', id: 5, method: 'tools/list' } });
+    const claudeTools = await api('POST', '/api/mcp/claude', { token: claudeToken.body.access_token, headers: streamHeaders, body: { jsonrpc: '2.0', id: 5, method: 'tools/list' } });
     expectStatus(claudeTools, 200);
     assert.ok(claudeTools.body.result.tools.some((tool) => tool.name === 'retrieve_agent_results'));
-    const claudeList = await api('POST', '/api/mcp/claude', { token: claudeToken.body.access_token, body: { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'list_available_agents', arguments: {} } } });
+    const claudeList = await api('POST', '/api/mcp/claude', { token: claudeToken.body.access_token, headers: streamHeaders, body: { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'list_available_agents', arguments: {} } } });
     expectStatus(claudeList, 200);
     assert.equal(claudeList.body.result.isError, false);
     const claudeMetadata = await api('GET', '/.well-known/oauth-protected-resource/api/mcp/claude');
@@ -2333,10 +2428,10 @@ console.log('Feature catalogue');
     assert.equal(claudeMetadata.body.resource, claudeResource);
     const conns = await api('GET', '/api/oauth/connections', { token: member });
     expectStatus(conns, 200);
-    const connection = conns.body.items.find((c) => c.provider === 'chatgpt');
-    assert.ok(connection);
-    expectStatus(await api('DELETE', `/api/oauth/connections/${connection.id}`, { token: member }), 200);
-    expectStatus(await api('POST', '/api/mcp/openai', { token: token.body.access_token, body: { jsonrpc: '2.0', id: 4, method: 'tools/list' } }), 401);
+    const connections = conns.body.items.filter((c) => c.provider === 'chatgpt');
+    assert.ok(connections.length >= 2);
+    for (const connection of connections) expectStatus(await api('DELETE', `/api/oauth/connections/${connection.id}`, { token: member }), 200);
+    expectStatus(await api('POST', '/mcp', { token: token.body.access_token, headers: streamHeaders, body: { jsonrpc: '2.0', id: 6, method: 'tools/list' } }), 401);
   });
 
   await test('Paid agent subscription uses server pricing, verified payment, activation and cancellation', async () => {

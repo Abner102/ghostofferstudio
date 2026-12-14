@@ -75,7 +75,12 @@ export const config = {
   },
   mcp: {
     issuerUrl: siteUrl(process.env.MCP_ISSUER_URL || process.env.PUBLIC_API_URL, 'http://localhost:4000'),
-    tokenSecret: process.env.MCP_TOKEN_SECRET || process.env.JWT_SECRET || '',
+    tokenSecret: (() => {
+      const secret = process.env.MCP_TOKEN_SECRET || (isProduction ? '' : process.env.JWT_SECRET) || '';
+      if (!secret) throw new Error('MCP_TOKEN_SECRET is required in production (use a unique random value).');
+      if (isProduction && secret.length < 32) throw new Error('MCP_TOKEN_SECRET must be at least 32 characters in production.');
+      return secret;
+    })(),
     accessTokenSeconds: Math.max(300, Number(process.env.MCP_ACCESS_TOKEN_SECONDS || 900)),
     refreshTokenDays: Math.max(1, Number(process.env.MCP_REFRESH_TOKEN_DAYS || 30)),
   },

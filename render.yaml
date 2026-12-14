@@ -39,9 +39,13 @@ services:
       - key: AI_CREDENTIAL_ENCRYPTION_KEY
         generateValue: true
       - key: MCP_ISSUER_URL
-        sync: false
+        value: https://api.ghostofferstudio.com
       - key: MCP_TOKEN_SECRET
         generateValue: true
+      - key: MCP_ACCESS_TOKEN_SECONDS
+        value: "900"
+      - key: MCP_REFRESH_TOKEN_DAYS
+        value: "30"
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY

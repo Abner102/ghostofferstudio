@@ -12,7 +12,8 @@ export default function OAuthAuthorize() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   if (!user) return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />;
-  const provider = params.get('resource')?.endsWith('/claude') ? 'Claude' : params.get('resource')?.endsWith('/openai') ? 'ChatGPT' : 'AI client';
+  const resource = params.get('resource') || '';
+  const provider = resource.endsWith('/claude') ? 'Claude' : resource.endsWith('/mcp') || resource.endsWith('/openai') ? 'ChatGPT' : 'AI client';
   const clientName = params.get('client_name') || 'the selected AI client';
   const approve = async (approved) => {
     setBusy(true); setError('');
