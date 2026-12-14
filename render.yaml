@@ -4,6 +4,8 @@ services:
   - type: web
     name: ghost-offers-partner-api
     runtime: node
+    domains:
+      - api.ghostofferstudio.com
     # Frankfurt is the Render region closest to the Supabase database (eu-west-1, Ireland).
     # Every database query crosses this distance, so keep the API and database close together.
     region: frankfurt
