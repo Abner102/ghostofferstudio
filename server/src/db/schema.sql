@@ -1,4 +1,4 @@
--- Ghost Offers Partner, powered by EasySalesExport
+-- Ghost Offers Studio, powered by EasySalesExport
 -- PostgreSQL schema (Supabase compatible). Safe to run repeatedly.
 
 CREATE TABLE IF NOT EXISTS users (

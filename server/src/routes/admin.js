@@ -196,7 +196,7 @@ router.patch('/users/:id/membership', ah(async (req, res) => {
     if (data.notify) {
       await createNotification({
         title: `Your ${data.tier.toUpperCase()} membership is active`,
-        body: `Hello {{name}}, your ${data.tier.toUpperCase()} membership has been activated by the Ghost Offers Partner team.`,
+        body: `Hello {{name}}, your ${data.tier.toUpperCase()} membership has been activated by the Ghost Offers Studio team.`,
         category: 'membership', audience: 'user', targetUserId: id, linkUrl: '/dashboard', createdBy: req.user.id, sendPush: true,
       });
     }
@@ -753,9 +753,9 @@ router.post('/email/test', ah(async (req, res) => {
   const status = await sendEmail({
     to,
     sentBy: req.user.id,
-    subject: 'Ghost Offers Partner test email',
-    text: 'This is a test email from your Ghost Offers Partner admin dashboard. Email delivery works.',
-    html: renderEmail({ heading: 'Email delivery works', body: 'This is a test email from your Ghost Offers Partner admin dashboard.' }),
+    subject: 'Ghost Offers Studio test email',
+    text: 'This is a test email from your Ghost Offers Studio admin dashboard. Email delivery works.',
+    html: renderEmail({ heading: 'Email delivery works', body: 'This is a test email from your Ghost Offers Studio admin dashboard.' }),
     userId: to === req.user.email.toLowerCase() ? req.user.id : null,
     template: 'test',
   });

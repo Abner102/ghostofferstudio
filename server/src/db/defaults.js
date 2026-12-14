@@ -7,9 +7,9 @@ export const PLAN_DEFAULTS = [
     tier: 'vip',
     name: 'VIP Membership',
     price_kobo: DEFAULT_VIP_PRICE_KOBO,
-    tagline: 'Learn by doing, with the Ghost Offers Partner team beside you.',
+    tagline: 'Learn by doing, with the Ghost Offers Studio team beside you.',
     benefits: [
-      'Exclusive private sessions with the Ghost Offers Partner team',
+      'Exclusive private sessions with the Ghost Offers Studio team',
       'Guided practical demonstrations of AI business tools',
       'Direct implementation guidance for your business',
       'Private VIP live-session links',
@@ -72,7 +72,7 @@ const PREPARATION = [
 // Fields whose names end in "Html" are rich text and are sanitized on save.
 export const SETTING_DEFAULTS = {
   branding: {
-    siteName: 'Ghost Offers Partner',
+    siteName: 'Ghost Offers Studio',
     poweredBy: 'Powered by EasySalesExport',
     tagline: 'AI Business Empowerment & Practical Training',
     logoUrl: '',
@@ -95,7 +95,7 @@ export const SETTING_DEFAULTS = {
     heroBadge: 'AI Business Empowerment & Practical Training',
     heroTitle: 'Empower your business with artificial intelligence',
     heroSubtitle:
-      'Ghost Offers Partner is an AI business empowerment and practical training platform. We help individuals, entrepreneurs and business owners use AI tools, automation and digital skills to grow real businesses.',
+      'Ghost Offers Studio is an AI business empowerment and practical training platform. We help individuals, entrepreneurs and business owners use AI tools, automation and digital skills to grow real businesses.',
     heroPrimaryButton: 'Register free',
     heroSecondaryButton: 'Log in',
     slideSeconds: 7,
@@ -107,7 +107,7 @@ export const SETTING_DEFAULTS = {
     missionTitle: 'Our mission',
     missionHtml:
       '<p>We are <strong>not</strong> an affiliate marketing company. We are an AI business empowerment and practical training company.</p><p>Our mission is to put artificial intelligence, AI-powered business tools, automation and practical digital skills into the hands of individuals, entrepreneurs and business owners, so they can grow their businesses.</p>',
-    benefitsTitle: 'Why join Ghost Offers Partner',
+    benefitsTitle: 'Why join Ghost Offers Studio',
     benefitsSubtitle: 'Practical skills you can apply in your business the same day.',
     benefits: [
       { title: 'Practical AI training', text: 'Hands-on sessions where you use real AI tools on real business tasks.', imageUrl: '' },
@@ -132,31 +132,31 @@ export const SETTING_DEFAULTS = {
   faq: {
     title: 'Frequently asked questions',
     items: [
-      { question: 'Is Ghost Offers Partner an affiliate marketing company?', answerHtml: '<p>No. We are an AI business empowerment and practical training company. We teach you to use AI tools and automation in your own business.</p>' },
+      { question: 'Is Ghost Offers Studio an affiliate marketing company?', answerHtml: '<p>No. We are an AI business empowerment and practical training company. We teach you to use AI tools and automation in your own business.</p>' },
       { question: 'Do I need technical experience?', answerHtml: '<p>No. Every session is practical and explained step by step. A smartphone or laptop and an internet connection are enough.</p>' },
       { question: 'What is the difference between Free and VIP?', answerHtml: '<p>Free members get public sessions, announcements and public training videos. VIP members also get private sessions with our team, guided demonstrations, recordings, resources, assignments and the private VIP WhatsApp channel.</p>' },
       { question: 'How do I pay?', answerHtml: '<p>Payments are processed securely by Paystack. Your membership is upgraded automatically once the payment is confirmed.</p>' },
     ],
   },
   footer: {
-    aboutHtml: '<p>Ghost Offers Partner, powered by EasySalesExport, is an AI business empowerment and practical training platform.</p>',
+    aboutHtml: '<p>Ghost Offers Studio, powered by EasySalesExport, is an AI business empowerment and practical training platform.</p>',
     links: [],
-    copyright: '© Ghost Offers Partner. All rights reserved.',
+    copyright: '© Ghost Offers Studio. All rights reserved.',
   },
   auth: {
     registerTitle: 'Create your account',
-    registerSubtitle: 'Join Ghost Offers Partner and start your AI business empowerment journey.',
+    registerSubtitle: 'Join Ghost Offers Studio and start your AI business empowerment journey.',
     registerButton: 'Create account',
     loginTitle: 'Welcome back',
     loginSubtitle: 'Log in to continue your training.',
     loginButton: 'Log in',
   },
   onboarding: {
-    welcomeTitle: 'Welcome to Ghost Offers Partner',
+    welcomeTitle: 'Welcome to Ghost Offers Studio',
     welcomeSubtitle: 'Watch these short videos to understand how the program works.',
     opportunityTitle: 'The AI business empowerment opportunity',
     opportunityHtml:
-      '<p>Artificial intelligence is changing how businesses market, sell and serve customers. Through Ghost Offers Partner you will learn practical ways to use AI tools and automation to save time, reach more customers and grow your income.</p>',
+      '<p>Artificial intelligence is changing how businesses market, sell and serve customers. Through Ghost Offers Studio you will learn practical ways to use AI tools and automation to save time, reach more customers and grow your income.</p>',
     continueButton: 'Continue',
     membershipTitle: 'Choose your membership',
     membershipSubtitle: 'Join the four-day program free, or upgrade for a hands-on experience with our team.',
@@ -168,7 +168,7 @@ export const SETTING_DEFAULTS = {
     vipWelcomeTitle: 'Welcome to your exclusive experience',
     vipWelcomeHtml:
       '<p>Welcome to the inner circle. You now have private sessions with our team, guided demonstrations and direct help applying AI to your business.</p>',
-    privateSessionsHtml: '<p>You will join private sessions with the Ghost Offers Partner team where you can ask questions and get guidance on your own business.</p>',
+    privateSessionsHtml: '<p>You will join private sessions with the Ghost Offers Studio team where you can ask questions and get guidance on your own business.</p>',
     demonstrationsHtml: '<p>Every day includes guided practical demonstrations. Watch the team use each tool, then follow the same steps yourself.</p>',
     liveSessionsHtml: '<p>Your private session links appear on your dashboard under the program schedule. Open your dashboard a few minutes before each session.</p>',
     recordingsHtml: '<p>After each session, the recording is published to your Recordings library, usually within 24 hours. You can rewatch it as often as you like.</p>',
@@ -195,15 +195,15 @@ export const SETTING_DEFAULTS = {
 };
 
 export const VIDEO_SLOTS = [
-  ['intro_1', 'Welcome to Ghost Offers Partner', 'Who we are and how AI business empowerment works.'],
+  ['intro_1', 'Welcome to Ghost Offers Studio', 'Who we are and how AI business empowerment works.'],
   ['intro_2', 'How the program works', 'What happens next and how to get the most from the program.'],
   ['program_intro', 'Inside the four-day AI business empowerment program', 'What you will learn, the tools we will demonstrate, the practical activities and how to prepare.'],
-  ['vip_welcome', 'Your VIP welcome', 'A personal welcome to VIP members from the Ghost Offers Partner team.'],
+  ['vip_welcome', 'Your VIP welcome', 'A personal welcome to VIP members from the Ghost Offers Studio team.'],
   ['vvip_welcome', 'Your VVIP welcome', 'A personal welcome to VVIP members.'],
 ];
 
 export const NOTIFICATION_RULE_DEFAULTS = [
-  ['registration_confirmation', 'Registration confirmation', 'Welcome to Ghost Offers Partner, {{name}}',
+  ['registration_confirmation', 'Registration confirmation', 'Welcome to Ghost Offers Studio, {{name}}',
     'Your account is ready. Log in to watch the introductory videos and choose your membership.'],
   ['program_7d', 'Seven days before the program', '{{program}} starts in 7 days',
     '{{program}} begins on {{start}}. Watch the introduction video and prepare your tools.'],
@@ -247,7 +247,7 @@ export function defaultProgram() {
 // [key, tier, permission, icon, link, title, description, benefits]
 export const FEATURE_CARD_DEFAULTS = [
   ['free_live_sessions', 'free', 'public_sessions', 'radio', '/dashboard/program', 'Public live sessions',
-    'Join the free live training sessions of the program.', ['Live teaching from the Ghost Offers Partner team', 'Program schedule and reminders']],
+    'Join the free live training sessions of the program.', ['Live teaching from the Ghost Offers Studio team', 'Program schedule and reminders']],
   ['free_training_videos', 'free', 'training_videos', 'play', '/dashboard/library', 'Training videos',
     'Watch the free training videos at your own pace.', ['Step-by-step lessons', 'Track what you have completed']],
   ['free_video_lessons', 'free', null, 'clapperboard', '/dashboard/lessons', 'Video lessons',
@@ -259,7 +259,7 @@ export const FEATURE_CARD_DEFAULTS = [
   ['vip_practical_training', 'vip', 'premium_sessions', 'wrench', '/dashboard/program', 'VIP practical training',
     'Hands-on sessions where you apply AI tools to your own business with the team guiding you.', ['Guided practical demonstrations', 'Direct implementation guidance', 'Private VIP live-session links']],
   ['vip_coaching', 'vip', 'premium_sessions', 'users', '/dashboard/program', 'VIP private coaching sessions',
-    'Private sessions with the Ghost Offers Partner team.', ['Small private sessions', 'Answers specific to your business']],
+    'Private sessions with the Ghost Offers Studio team.', ['Small private sessions', 'Answers specific to your business']],
   ['vip_welcome_video', 'vip', 'vip_welcome_experience', 'crown', '/dashboard', 'VIP welcome video',
     'An exclusive welcome video and onboarding for VIP members.', ['What to expect from VIP', 'How to get the most from the program']],
   ['vip_recordings', 'vip', 'recordings', 'film', '/dashboard/library', 'VIP training recordings',

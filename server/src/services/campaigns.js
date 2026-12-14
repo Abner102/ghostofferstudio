@@ -184,15 +184,15 @@ export function renderCampaign(c, { name, email, external = false, membership = 
     ? `<p style="margin:24px 0"><a href="${escapeHtml(c.cta_url)}" target="_blank" rel="noopener" style="background:#16a34a;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:600;display:inline-block">${escapeHtml(fill(c.cta_label) || 'Learn more')}</a></p>`
     : '';
   const why = external
-    ? 'You are receiving this email because you agreed to hear from Ghost Offers Partner.'
-    : 'You are receiving this email because you registered with Ghost Offers Partner.';
+    ? 'You are receiving this email because you agreed to hear from Ghost Offers Studio.'
+    : 'You are receiving this email because you registered with Ghost Offers Studio.';
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="margin:0;background:#f8fafc;font-family:Arial,Helvetica,sans-serif">
   ${c.preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(fill(c.preheader))}</div>` : ''}
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 12px">
   <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#fff;border-radius:12px;border-top:4px solid #d4a017">
   <tr><td style="padding:28px 32px 8px">
-    <div style="font-weight:800;letter-spacing:.08em;color:#0f172a">GHOST OFFERS PARTNER</div>
+    <div style="font-weight:800;letter-spacing:.08em;color:#0f172a">GHOST OFFERS STUDIO</div>
     <div style="font-size:11px;letter-spacing:.12em;color:#1d4ed8;margin-top:2px">POWERED BY EASYSALESEXPORT</div>
   </td></tr>
   <tr><td style="padding:16px 32px 28px">

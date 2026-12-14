@@ -115,7 +115,7 @@ function UpgradeModal({ item, onClose }) {
 }
 
 /** The catalogue, grouped Free / VIP / VVIP. VVIP is left out by the server until it is activated. */
-export default function FeatureCatalogue({ title = 'Everything Ghost Offers Partner offers', subtitle }) {
+export default function FeatureCatalogue({ title = 'Everything Ghost Offers Studio offers', subtitle }) {
   const { data, loading, error, reload } = useApi(() => api('/member/features'));
   const [open, setOpen] = useState(null);
   if (loading) return <PageLoader />;

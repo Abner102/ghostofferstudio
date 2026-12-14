@@ -12,7 +12,7 @@ function reportEmailSetup() {
   if (missing.length) {
     console.warn(`[email] Email is OFF. Missing in the environment: ${missing.join(', ')}. The site works, but no emails are sent.`);
   } else if (!/@[^\s>]+\.[^\s>]+/.test(config.email.from)) {
-    console.warn('[email] EMAIL_FROM does not look like an email address, e.g. "Ghost Offers Partner <hello@yourdomain.com>".');
+    console.warn('[email] EMAIL_FROM does not look like an email address, e.g. "Ghost Offers Studio <hello@yourdomain.com>".');
   } else {
     console.log(`[email] Sending through Resend as ${config.email.from}`);
   }
@@ -44,7 +44,7 @@ async function main() {
   if (process.env.AUTO_MIGRATE !== 'false') await migrate();
   const app = createApp();
   const server = app.listen(config.port, () => {
-    console.log(`[api] Ghost Offers Partner API listening on port ${config.port}`);
+    console.log(`[api] Ghost Offers Studio API listening on port ${config.port}`);
   });
   startScheduler();
   reportEmailSetup();

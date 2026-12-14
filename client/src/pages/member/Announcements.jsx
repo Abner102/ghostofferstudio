@@ -97,7 +97,7 @@ export default function AnnouncementsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Announcements</h1>
-          <p className="text-sm text-slate-600">News and updates from the Ghost Offers Partner team.</p>
+          <p className="text-sm text-slate-600">News and updates from the Ghost Offers Studio team.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button className={`btn btn-sm ${unreadOnly ? 'btn-blue' : 'btn-outline'}`} onClick={() => { setUnreadOnly(!unreadOnly); setPage(1); }}>

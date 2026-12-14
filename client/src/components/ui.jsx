@@ -58,7 +58,7 @@ export function Logo({ size = 'md', dark = false }) {
   const b = site?.branding || {};
   const big = size === 'lg';
   return (
-    <Link to="/" className="flex items-center gap-3" aria-label={`${b.siteName || 'Ghost Offers Partner'} home`}>
+    <Link to="/" className="flex items-center gap-3" aria-label={`${b.siteName || 'Ghost Offers Studio'} home`}>
       {b.logoUrl ? (
         <img src={optimized(b.logoUrl, big ? 320 : 240)} alt="" decoding="async" className={big ? 'h-12 w-auto' : 'h-9 w-auto'} />
       ) : (
@@ -66,7 +66,7 @@ export function Logo({ size = 'md', dark = false }) {
       )}
       <span className="leading-tight">
         <span className={`block font-extrabold tracking-wider ${big ? 'text-xl' : 'text-sm sm:text-base'} ${dark ? 'text-white' : 'text-slate-900'}`}>
-          {(b.siteName || 'Ghost Offers Partner').toUpperCase()}
+          {(b.siteName || 'Ghost Offers Studio').toUpperCase()}
         </span>
         <span className={`block text-[10px] font-semibold tracking-[0.18em] ${dark ? 'text-gold-300' : 'text-brand-blue'}`}>
           {(b.poweredBy || 'Powered by EasySalesExport').toUpperCase()}

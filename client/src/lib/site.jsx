@@ -48,7 +48,7 @@ export function SiteProvider({ children }) {
   useEffect(() => {
     const b = site?.branding;
     if (!b) return;
-    document.title = `${b.siteName || 'Ghost Offers Partner'} | ${b.poweredBy || 'Powered by EasySalesExport'}`;
+    document.title = `${b.siteName || 'Ghost Offers Studio'} | ${b.poweredBy || 'Powered by EasySalesExport'}`;
     if (b.faviconUrl) {
       const link = document.querySelector("link[rel='icon']");
       if (link) link.href = b.faviconUrl;

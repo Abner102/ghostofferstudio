@@ -210,14 +210,14 @@ const admin = (await api('POST', '/api/auth/login', { body: { email: 'admin@exam
 let vipUser; let freeUser; let reviewUser; let vvipLate;
 let programId; let freeSession; let vipSession; let vvipSession;
 
-console.log('\nGhost Offers Partner: integration tests\n');
+console.log('\nGhost Offers Studio: integration tests\n');
 
 // ============================================================ Registration and login
 console.log('Registration and login');
 await test('public site payload loads from the database', async () => {
   const r = await api('GET', '/api/public/site');
   expectStatus(r, 200);
-  assert.equal(r.body.branding.siteName, 'Ghost Offers Partner');
+  assert.equal(r.body.branding.siteName, 'Ghost Offers Studio');
   assert.equal(r.body.branding.poweredBy, 'Powered by EasySalesExport');
   assert.equal(r.body.features.vvip_purchase, false, 'VVIP must be inactive by default');
   assert.equal(r.body.plans.find((p) => p.tier === 'vvip'), undefined, 'VVIP is hidden until activated');
@@ -258,7 +258,7 @@ await test('login rejects a wrong password and accepts the right one', async () 
 });
 await test('registration confirmation notification and email are recorded', async () => {
   const n = await api('GET', '/api/member/notifications', { token: vipUser });
-  assert.ok(n.body.notifications.some((x) => x.title.includes('Welcome to Ghost Offers Partner, Ada')));
+  assert.ok(n.body.notifications.some((x) => x.title.includes('Welcome to Ghost Offers Studio, Ada')));
   const { rows } = await pool.query(`SELECT status FROM email_logs WHERE to_email = 'ada@example.com'`);
   assert.ok(rows.some((r) => r.status === 'sent'));
 });
@@ -1161,7 +1161,7 @@ console.log('Email campaigns (Resend)');
   });
 
   // From here on, every email goes over HTTP to the Resend stand-in.
-  Object.assign(appConfig.email, { transport: 'resend', from: '"Ghost Offers Partner" <hello@ghostoffers.test>' });
+  Object.assign(appConfig.email, { transport: 'resend', from: '"Ghost Offers Studio" <hello@ghostoffers.test>' });
   Object.assign(appConfig.resend, { apiKey: RESEND_KEY, apiUrl: `http://127.0.0.1:${resendPort}`, webhookSecret: '' });
   appConfig.campaigns.dailyLimit = 0;
   appConfig.campaigns.monthlyLimit = 0;
@@ -1219,7 +1219,7 @@ console.log('Email campaigns (Resend)');
     assert.equal(to.length, expected - 1, 'all but the permanently invalid address were accepted');
     assert.ok(to.includes('flaky@example.org'), 'a temporary Resend error (500) was retried');
     const m = mine.find((x) => x.to[0] === 'cam.free@example.com');
-    assert.equal(m.from, '"Ghost Offers Partner" <hello@ghostoffers.test>');
+    assert.equal(m.from, '"Ghost Offers Studio" <hello@ghostoffers.test>');
     assert.equal(m.subject, 'Hello Cam');
     assert.ok(m.html.includes('News for Cam') && m.html.includes('Hi Cam, welcome.'));
     assert.ok(!m.html.includes('<script'));

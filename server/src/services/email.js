@@ -39,7 +39,7 @@ export function explainEmailError(raw) {
     return `Not sent: email is not set up on the server. Add ${/resend_api_key/.test(t) ? 'RESEND_API_KEY' : 'EMAIL_FROM'} in Render → Environment.`;
   }
   if (/turned off in feature settings/.test(t)) return 'Not sent: email delivery is switched off in Feature controls.';
-  if (/invalid `?from`? field/.test(t)) return 'The sender address (EMAIL_FROM) is written wrongly. Use: Ghost Offers Partner <noreply@' + domain + '> with no quote marks.';
+  if (/invalid `?from`? field/.test(t)) return 'The sender address (EMAIL_FROM) is written wrongly. Use: Ghost Offers Studio <noreply@' + domain + '> with no quote marks.';
   if (/only send testing emails/.test(t)) return `Resend blocked this: the sender must use your verified domain (${domain}) and the API key must come from the same Resend team.`;
   if (/domain is not verified|not verified/.test(t)) return `Resend blocked this: the domain ${domain} is not verified in Resend yet.`;
   if (/401|api key is invalid|invalid_api_key|missing_api_key|restricted_api_key/.test(t)) return 'Resend refused the API key. Create a new key in Resend and update RESEND_API_KEY in Render.';
@@ -79,7 +79,7 @@ async function resendRequest(method, path, body, { idempotencyKey } = {}) {
       headers: {
         Authorization: `Bearer ${config.resend.apiKey}`,
         'Content-Type': 'application/json',
-        'User-Agent': 'ghost-offers-partner',
+        'User-Agent': 'ghost-offers-studio',
         ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
@@ -146,7 +146,7 @@ export async function verifyEmailTransport() {
   if (config.email.transport === 'json') return { ok: true, message: 'Test mode: emails are recorded, not sent.' };
   const address = senderAddress();
   const domainName = address.split('@')[1]?.toLowerCase();
-  if (!domainName) return { ok: false, message: 'EMAIL_FROM does not contain an email address, e.g. "Ghost Offers Partner <hello@yourdomain.com>".' };
+  if (!domainName) return { ok: false, message: 'EMAIL_FROM does not contain an email address, e.g. "Ghost Offers Studio <hello@yourdomain.com>".' };
   const r = await resendRequest('GET', '/domains');
   const name = String(r.body?.name || '').toLowerCase();
   if (r.status === 401 && name === 'restricted_api_key') {
@@ -178,7 +178,7 @@ export function renderEmail({ heading, body, ctaLabel, ctaUrl }) {
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 12px">
   <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border-radius:12px;border-top:4px solid #d4a017">
   <tr><td style="padding:28px 32px 8px">
-    <div style="font-weight:800;letter-spacing:.08em;color:#0f172a">GHOST OFFERS PARTNER</div>
+    <div style="font-weight:800;letter-spacing:.08em;color:#0f172a">GHOST OFFERS STUDIO</div>
     <div style="font-size:11px;letter-spacing:.12em;color:#1d4ed8;margin-top:2px">POWERED BY EASYSALESEXPORT</div>
   </td></tr>
   <tr><td style="padding:16px 32px 28px">
@@ -186,7 +186,7 @@ export function renderEmail({ heading, body, ctaLabel, ctaUrl }) {
     ${paragraphs}${cta}
   </td></tr>
   <tr><td style="padding:16px 32px;border-top:1px solid #e2e8f0;font-size:12px;color:#94a3b8">
-    You receive this email because you registered with Ghost Offers Partner. You can turn off email updates in your profile settings.
+    You receive this email because you registered with Ghost Offers Studio. You can turn off email updates in your profile settings.
   </td></tr></table></td></tr></table></body></html>`;
 }
 
@@ -263,11 +263,11 @@ export async function sendTestEmail(to) {
   if (!check.ok) return check;
   const r = await deliver({
     to,
-    subject: 'Ghost Offers Partner: Resend test email',
-    text: 'This test email was sent through Resend from your Ghost Offers Partner server. If you are reading it, email delivery works.',
+    subject: 'Ghost Offers Studio: Resend test email',
+    text: 'This test email was sent through Resend from your Ghost Offers Studio server. If you are reading it, email delivery works.',
     html: renderEmail({
       heading: 'Resend email delivery works',
-      body: 'This test email was sent through Resend from your Ghost Offers Partner server. If you are reading it, email delivery works.',
+      body: 'This test email was sent through Resend from your Ghost Offers Studio server. If you are reading it, email delivery works.',
     }),
   });
   return r.ok

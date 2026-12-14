@@ -93,7 +93,7 @@ export function PublicFooter() {
         </div>
       </div>
       <div className="border-t border-slate-200 py-4 text-center text-xs text-slate-500">
-        {f.copyright || '© Ghost Offers Partner'} · {b.poweredBy || 'Powered by EasySalesExport'}
+        {f.copyright || '© Ghost Offers Studio'} · {b.poweredBy || 'Powered by EasySalesExport'}
       </div>
     </footer>
   );

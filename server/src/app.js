@@ -109,7 +109,7 @@ const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.
 function serveWebsite(app) {
   const indexFile = path.join(webDist, 'index.html');
   if (!fs.existsSync(indexFile)) {
-    app.get('/', (_req, res) => res.json({ name: 'Ghost Offers Partner API', status: 'ok' }));
+    app.get('/', (_req, res) => res.json({ name: 'Ghost Offers Studio API', status: 'ok' }));
     return;
   }
   // One address for everyone: pages opened on the *.onrender.com address move to the real domain. Push

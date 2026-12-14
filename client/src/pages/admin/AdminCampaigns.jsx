@@ -438,7 +438,7 @@ function RecipientPicker({ form, set, stats }) {
           <input type="email" className="input" value={external} onChange={(e) => setExternal(e.target.value)} placeholder="name@example.com" />
           <label className="flex items-start gap-2 text-xs text-slate-600">
             <input type="checkbox" className="mt-0.5" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-            This person agreed to receive emails from Ghost Offers Partner.
+            This person agreed to receive emails from Ghost Offers Studio.
           </label>
           <button type="button" className="btn btn-outline btn-sm" onClick={addExternal}><UserPlus className="h-4 w-4" /> Add</button>
         </div>

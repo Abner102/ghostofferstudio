@@ -29,7 +29,7 @@ export default function Unsubscribe() {
           <>
             <CheckCircle2 className="mx-auto mb-3 h-12 w-12 text-green-600" />
             <h1 className="text-xl font-bold text-slate-900">You are unsubscribed</h1>
-            <p className="mt-2 text-sm text-slate-600">{state.done} will no longer receive marketing emails from Ghost Offers Partner. You will still get emails about your account and payments.</p>
+            <p className="mt-2 text-sm text-slate-600">{state.done} will no longer receive marketing emails from Ghost Offers Studio. You will still get emails about your account and payments.</p>
           </>
         ) : (
           <>

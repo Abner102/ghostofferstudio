@@ -176,7 +176,7 @@ export function PasteListModal({ open, onClose, onAdd, allowExternal = true }) {
           {external.length > 0 && (allowExternal ? (
             <label className="flex items-start gap-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
               <input type="checkbox" className="mt-0.5" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-              <span>{num(external.length)} address(es) are not registered. Tick to confirm these people agreed to receive emails from Ghost Offers Partner; otherwise only registered members are added.</span>
+              <span>{num(external.length)} address(es) are not registered. Tick to confirm these people agreed to receive emails from Ghost Offers Studio; otherwise only registered members are added.</span>
             </label>
           ) : <p className="text-xs text-slate-500">{num(external.length)} address(es) are not registered members and are left out.</p>)}
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setResult(null)}>Edit list</button>

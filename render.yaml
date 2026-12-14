@@ -1,4 +1,4 @@
-# Render Blueprint for Ghost Offers Partner: one web service hosts the website (client) and the API (server).
+# Render Blueprint for Ghost Offers Studio: one web service hosts the website (client) and the API (server).
 # Render -> New -> Blueprint -> pick this repository. Fill in the secret values when asked.
 services:
   - type: web

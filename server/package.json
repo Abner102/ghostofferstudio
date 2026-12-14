@@ -1,9 +1,9 @@
 {
-  "name": "ghost-offers-partner-api",
+  "name": "ghost-offers-studio-api",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Ghost Offers Partner API (powered by EasySalesExport)",
+  "description": "Ghost Offers Studio API (powered by EasySalesExport)",
   "main": "src/index.js",
   "engines": {
     "node": ">=18.18"

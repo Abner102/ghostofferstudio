@@ -70,7 +70,7 @@ export const config = {
   email: {
     // resend | json (json writes nothing externally; used by the automated tests)
     transport: process.env.EMAIL_TRANSPORT || 'resend',
-    // The sender, on a domain verified in Resend (Resend -> Domains), e.g. "Ghost Offers Partner <hello@yourdomain.com>".
+    // The sender, on a domain verified in Resend (Resend -> Domains), e.g. "Ghost Offers Studio <hello@yourdomain.com>".
     from: cleanSender(process.env.EMAIL_FROM),
   },
   // Every email (account, notifications, announcements, video releases, campaigns) is sent through the Resend API.
