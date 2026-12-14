@@ -26,6 +26,7 @@ import announcementRoutes from './admin-announcements.js';
 import videoRoutes from './admin-videos.js';
 import featureCardRoutes from './admin-feature-cards.js';
 import liveRoutes from './admin-live.js';
+import ghostAiRoutes from './admin-ghost-ai.js';
 
 const router = Router();
 // Every admin route requires a logged-in Super Admin. Checked on the server for every request.
@@ -43,6 +44,7 @@ router.use(announcementRoutes);
 router.use(videoRoutes);
 router.use(featureCardRoutes);
 router.use(liveRoutes);
+router.use('/ghost-ai', ghostAiRoutes);
 
 const pageParams = (q) => {
   const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 200);

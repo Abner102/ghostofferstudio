@@ -15,6 +15,7 @@ import {
   verifyTransaction,
 } from '../services/paystack.js';
 import { audit } from '../services/audit.js';
+import { fulfillAgentBilling, handleAgentSubscriptionWebhook, verifyAgentBilling } from '../services/agent-billing.js';
 
 const router = Router();
 
@@ -37,18 +38,47 @@ export const webhookHandler = [
     }
     if (event?.event === 'charge.success' && event.data?.reference) {
       const reference = String(event.data.reference);
-      const { rows } = await query('SELECT id FROM payments WHERE reference = $1', [reference]);
-      if (rows.length) {
-        // Do not trust the webhook body for the amount: ask Paystack directly.
+      const { rows: agentRows } = await query('SELECT id FROM agent_billing_records WHERE reference = $1', [reference]);
+      if (agentRows.length) {
         const verified = await verifyTransaction(reference);
-        await fulfillPayment(reference, verified, 'webhook');
+        await fulfillAgentBilling(reference, verified, 'webhook');
+      } else {
+        const { rows } = await query('SELECT id FROM payments WHERE reference = $1', [reference]);
+        if (rows.length) {
+        // Do not trust the webhook body for the amount: ask Paystack directly.
+          const verified = await verifyTransaction(reference);
+          await fulfillPayment(reference, verified, 'webhook');
+        } else {
+          const verified = await verifyTransaction(reference);
+          const subscriptionCode = verified.subscription?.subscription_code || verified.subscription_code;
+          if (verified.status === 'success' && subscriptionCode) {
+            const { rows: subscriptions } = await query(`SELECT id,user_id,agent_id,price_minor,currency FROM ai_agent_subscriptions
+              WHERE provider_subscription_code=$1 AND status IN ('active','trialing','past_due')`, [subscriptionCode]);
+            if (subscriptions.length) {
+              const sub = subscriptions[0];
+              await query(`INSERT INTO agent_billing_records (user_id,agent_id,subscription_id,reference,provider_reference,billing_kind,amount_minor,currency)
+                VALUES ($1,$2,$3,$4,$5,'renewal',$6,$7) ON CONFLICT (reference) DO NOTHING`,
+              [sub.user_id,sub.agent_id,sub.id,reference,verified.id != null ? String(verified.id) : null,Number(verified.amount),verified.currency]);
+              const { rows: renewal } = await query('SELECT id FROM agent_billing_records WHERE reference=$1', [reference]);
+              if (renewal.length) await fulfillAgentBilling(reference, verified, 'webhook');
+            }
+          }
+        }
       }
+    }
+    if (['subscription.create', 'subscription.disable', 'subscription.not_renew', 'invoice.payment_failed', 'invoice.update'].includes(event?.event)) {
+      await handleAgentSubscriptionWebhook(event.event, event.data || {});
     }
     res.sendStatus(200);
   }),
 ];
 
 router.use(requireAuth);
+
+router.get('/agent/verify/:reference', ah(async (req, res) => {
+  const reference = String(req.params.reference).slice(0, 100);
+  res.json(await verifyAgentBilling(req.user.id, reference));
+}));
 
 router.post('/initialize', ah(async (req, res) => {
   const { tier } = parse(z.object({ tier: paidTier }), req.body);

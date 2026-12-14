@@ -28,6 +28,20 @@ services:
         sync: false
       - key: PAYSTACK_PUBLIC_KEY
         sync: false
+      - key: AI_PROVIDER_BASE_URL
+        value: https://api.openai.com/v1
+      - key: AI_PROVIDER_TYPE
+        value: openai_compatible
+      - key: AI_PROVIDER_API_KEY
+        sync: false
+      - key: AI_PROVIDER_MODEL
+        sync: false
+      - key: AI_CREDENTIAL_ENCRYPTION_KEY
+        generateValue: true
+      - key: MCP_ISSUER_URL
+        sync: false
+      - key: MCP_TOKEN_SECRET
+        generateValue: true
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY

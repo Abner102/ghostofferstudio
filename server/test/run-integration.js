@@ -16,6 +16,7 @@ const PAYSTACK_SECRET = 'sk_test_integration_secret_key_000000';
 // ------------------------------------------------------------ Paystack stand-in
 const initialized = new Map(); // reference -> amount
 const verifyOverrides = new Map(); // reference -> partial data
+let nextPlanNumber = 1;
 const paystack = http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
@@ -27,6 +28,8 @@ const paystack = http.createServer((req, res) => {
       initialized.set(b.reference, b.amount);
       return send({ status: true, data: { authorization_url: `https://checkout.paystack.test/${b.reference}`, access_code: 'ac_1', reference: b.reference } });
     }
+    if (req.method === 'POST' && req.url === '/plan') return send({ status: true, data: { plan_code: `PLN_test_${nextPlanNumber++}` } });
+    if (req.method === 'POST' && req.url === '/subscription/disable') return send({ status: true, data: { status: 'cancelled' } });
     const m = req.url.match(/^\/transaction\/verify\/(.+)$/);
     if (m) {
       const reference = decodeURIComponent(m[1]);
@@ -131,6 +134,7 @@ Object.assign(process.env, {
   SCHEDULER_ENABLED: 'false',
   AUTH_RATE_LIMIT: '1000',
   API_RATE_LIMIT: '10000',
+  AI_CREDENTIAL_ENCRYPTION_KEY: 'integration-ai-credential-encryption-key-123',
 });
 
 const { migrate } = await import('../src/db/migrate.js');
@@ -1538,7 +1542,7 @@ console.log('Email campaigns (Resend)');
     assert.ok(delivered.items.some((x) => x.email === 'admin@example.com' && x.source === 'log'));
     const scheduled = await get('status=scheduled');
     assert.ok(scheduled.items.some((x) => x.campaign_id === scheduledLater && x.campaign === 'Next week news'));
-    const bySubject = await get('search=ghost%20offers%20partner%20test%20email');
+    const bySubject = await get('search=ghost%20offers%20studio%20test%20email');
     assert.ok(bySubject.items.length >= 1);
     const byName = await get('search=friend%20person');
     assert.ok(byName.items.every((x) => /friend/i.test(`${x.name} ${x.email}`)));
@@ -2228,6 +2232,150 @@ console.log('Scheduled content and video lessons');
 // ============================================================ Feature catalogue (open and locked cards)
 console.log('Feature catalogue');
 {
+  await test('Ghost AI management: Super Admin can organize folders and manage draft agent listings', async () => {
+    const marketplaceMember = await register('Marketplace Member', 'marketplace.member@example.com');
+    expectStatus(await api('GET', '/api/admin/ghost-ai/agents', { token: marketplaceMember }), 403);
+    const root = await api('POST', '/api/admin/ghost-ai/folders', { token: admin, body: { name: 'Business', slug: 'business' } });
+    expectStatus(root, 201);
+    const child = await api('POST', '/api/admin/ghost-ai/folders', { token: admin, body: { name: 'Research', slug: 'business-research', parent_folder_id: root.body.item.id } });
+    expectStatus(child, 201);
+    expectStatus(await api('PATCH', `/api/admin/ghost-ai/folders/${root.body.item.id}`, { token: admin, body: { parent_folder_id: child.body.item.id } }), 400);
+
+    const draft = await api('POST', '/api/admin/ghost-ai/agents', { token: admin, body: {
+      folder_id: child.body.item.id, slug: 'market-research-test', name: 'Market Research Test', description: 'Draft listing',
+      capabilities: ['Summarize sources'], execution_config: { mode: 'private' }, price_minor: 1500000, currency: 'NGN', billing_period: 'monthly',
+    } });
+    expectStatus(draft, 201);
+    assert.equal(draft.body.item.status, 'draft');
+    assert.equal(draft.body.item.backend_agent_id, null);
+    expectStatus(await api('PATCH', `/api/admin/ghost-ai/agents/${draft.body.item.id}`, { token: admin, body: { status: 'published' } }), 400);
+    const published = await api('PATCH', `/api/admin/ghost-ai/agents/${draft.body.item.id}`, { token: admin, body: { status: 'published', backend_agent_id: 'engine:market-research', system_prompt: 'Use trusted sources to conduct careful research.' } });
+    expectStatus(published, 200);
+    assert.equal(published.body.item.status, 'published');
+    assert.equal((await api('GET', '/api/admin/ghost-ai/agents?status=published', { token: admin })).body.items.length, 1);
+    const catalog = await api('GET', '/api/member/agents', { token: marketplaceMember });
+    expectStatus(catalog, 200);
+    assert.equal(catalog.body.items.length, 1);
+    assert.equal(catalog.body.items[0].name, 'Market Research Test');
+    assert.equal('backend_agent_id' in catalog.body.items[0], false);
+    assert.equal('execution_config' in catalog.body.items[0], false);
+    expectStatus(await api('PUT', `/api/admin/ghost-ai/agents/${draft.body.item.id}/questionnaire`, { token: admin, body: { title: 'Setup', status: 'published', questions: [] } }), 400);
+    const questionnaire = await api('PUT', `/api/admin/ghost-ai/agents/${draft.body.item.id}/questionnaire`, { token: admin, body: {
+      title: 'Research setup', description: 'Tell the agent what to investigate.', status: 'published', questions: [
+        { field_type: 'short_text', title: 'Industry', is_required: true, sort_order: 0 },
+        { field_type: 'multiple_choice', title: 'Sources', answer_options: ['News', 'Reports'], conditional_visibility: { dependsOn: 'industry' }, sort_order: 10 },
+      ],
+    } });
+    expectStatus(questionnaire, 200);
+    assert.equal(questionnaire.body.questionnaire.status, 'published');
+    assert.equal(questionnaire.body.questions.length, 2);
+    assert.equal((await api('GET', `/api/admin/ghost-ai/agents/${draft.body.item.id}/questionnaire`, { token: admin })).body.questions[1].field_type, 'multiple_choice');
+
+    expectStatus(await api('DELETE', `/api/admin/ghost-ai/agents/${draft.body.item.id}`, { token: admin }), 200);
+    expectStatus(await api('DELETE', `/api/admin/ghost-ai/folders/${child.body.item.id}`, { token: admin }), 200);
+    expectStatus(await api('DELETE', `/api/admin/ghost-ai/folders/${root.body.item.id}`, { token: admin }), 200);
+  });
+
+  await test('OAuth PKCE connection, MCP tools, resource audience and revocation', async () => {
+    const member = await register('MCP User', 'mcp.user@example.com');
+    const registered = await api('POST', '/api/oauth/register', { body: {
+      client_name: 'MCP Integration Test', redirect_uris: ['http://localhost:4321/callback'],
+    } });
+    expectStatus(registered, 201);
+    const verifier = crypto.randomBytes(32).toString('base64url');
+    const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+    const resource = 'http://localhost:4000/api/mcp/openai';
+    const consent = await api('POST', '/api/oauth/authorize', { token: member, body: {
+      client_id: registered.body.client_id, redirect_uri: 'http://localhost:4321/callback', resource,
+      code_challenge: challenge, code_challenge_method: 'S256', state: 'test-state', approved: true,
+    } });
+    expectStatus(consent, 200);
+    const callback = new URL(consent.body.redirect);
+    assert.equal(callback.searchParams.get('state'), 'test-state');
+    const token = await api('POST', '/api/oauth/token', { body: {
+      grant_type: 'authorization_code', client_id: registered.body.client_id,
+      redirect_uri: 'http://localhost:4321/callback', code: callback.searchParams.get('code'), code_verifier: verifier,
+    } });
+    expectStatus(token, 200);
+    assert.ok(token.body.refresh_token);
+    expectStatus(await api('POST', '/api/oauth/token', { body: {
+      grant_type: 'authorization_code', client_id: registered.body.client_id,
+      redirect_uri: 'http://localhost:4321/callback', code: callback.searchParams.get('code'), code_verifier: verifier,
+    } }), 400);
+    const initialized = await api('POST', '/api/mcp/openai', { token: token.body.access_token, body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } } });
+    expectStatus(initialized, 200);
+    const tools = await api('POST', '/api/mcp/openai', { token: token.body.access_token, body: { jsonrpc: '2.0', id: 2, method: 'tools/list' } });
+    expectStatus(tools, 200);
+    assert.ok(tools.body.result.tools.some((tool) => tool.name === 'run_agent'));
+    expectStatus(await api('POST', '/api/mcp/claude', { token: token.body.access_token, body: { jsonrpc: '2.0', id: 3, method: 'tools/list' } }), 401);
+    const claudeVerifier = crypto.randomBytes(32).toString('base64url');
+    const claudeChallenge = crypto.createHash('sha256').update(claudeVerifier).digest('base64url');
+    const claudeResource = 'http://localhost:4000/api/mcp/claude';
+    const claudeConsent = await api('POST', '/api/oauth/authorize', { token: member, body: {
+      client_id: registered.body.client_id, redirect_uri: 'http://localhost:4321/callback', resource: claudeResource,
+      code_challenge: claudeChallenge, code_challenge_method: 'S256', state: 'claude-state', approved: true,
+    } });
+    expectStatus(claudeConsent, 200);
+    const claudeCode = new URL(claudeConsent.body.redirect).searchParams.get('code');
+    const claudeToken = await api('POST', '/api/oauth/token', { body: {
+      grant_type: 'authorization_code', client_id: registered.body.client_id,
+      redirect_uri: 'http://localhost:4321/callback', code: claudeCode, code_verifier: claudeVerifier,
+    } });
+    expectStatus(claudeToken, 200);
+    const claudeTools = await api('POST', '/api/mcp/claude', { token: claudeToken.body.access_token, body: { jsonrpc: '2.0', id: 5, method: 'tools/list' } });
+    expectStatus(claudeTools, 200);
+    assert.ok(claudeTools.body.result.tools.some((tool) => tool.name === 'retrieve_agent_results'));
+    const claudeList = await api('POST', '/api/mcp/claude', { token: claudeToken.body.access_token, body: { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'list_available_agents', arguments: {} } } });
+    expectStatus(claudeList, 200);
+    assert.equal(claudeList.body.result.isError, false);
+    const claudeMetadata = await api('GET', '/.well-known/oauth-protected-resource/api/mcp/claude');
+    expectStatus(claudeMetadata, 200);
+    assert.equal(claudeMetadata.body.resource, claudeResource);
+    const conns = await api('GET', '/api/oauth/connections', { token: member });
+    expectStatus(conns, 200);
+    const connection = conns.body.items.find((c) => c.provider === 'chatgpt');
+    assert.ok(connection);
+    expectStatus(await api('DELETE', `/api/oauth/connections/${connection.id}`, { token: member }), 200);
+    expectStatus(await api('POST', '/api/mcp/openai', { token: token.body.access_token, body: { jsonrpc: '2.0', id: 4, method: 'tools/list' } }), 401);
+  });
+
+  await test('Paid agent subscription uses server pricing, verified payment, activation and cancellation', async () => {
+    const customer = await register('Agent Subscriber', 'agent.subscriber@example.com');
+    const created = await api('POST', '/api/admin/ghost-ai/agents', { token: admin, body: {
+      slug: 'paid-agent-test', name: 'Paid Agent Test', description: 'Paid test agent', backend_agent_id: 'test-engine:paid',
+      system_prompt: 'Help with the test task.', price_minor: 2500, currency: 'NGN', billing_period: 'monthly', status: 'published',
+    } });
+    expectStatus(created, 201);
+    const checkout = await api('POST', `/api/member/agents/${created.body.item.id}/checkout`, { token: customer, body: { period: 'monthly' } });
+    expectStatus(checkout, 201);
+    assert.ok(checkout.body.authorizationUrl.includes(checkout.body.reference));
+    verifyOverrides.set(checkout.body.reference, { subscription_code: 'SUB_test_1', email_token: 'cancel-secret', customer: { customer_code: 'CUS_test_1' } });
+    const verified = await api('GET', `/api/payments/agent/verify/${checkout.body.reference}`, { token: customer });
+    expectStatus(verified, 200);
+    assert.equal(verified.body.paid, true);
+    const subscriptions = await api('GET', '/api/member/agent-subscriptions', { token: customer });
+    expectStatus(subscriptions, 200);
+    const subscription = subscriptions.body.items.find((s) => s.agent_id === created.body.item.id);
+    assert.equal(subscription.status, 'active');
+    assert.equal(Number(subscription.price_minor), 2500);
+    const providerSaved = await api('PUT', `/api/member/agent-subscriptions/${subscription.id}/model-provider`, { token: customer, body: { provider: 'anthropic', model: 'claude-test-model', api_key: 'anthropic-test-key-12345' } });
+    expectStatus(providerSaved, 200);
+    assert.equal(providerSaved.body.configured, true);
+    assert.equal('api_key' in providerSaved.body, false);
+    const storedCredential = (await pool.query('SELECT api_key_ciphertext FROM ai_agent_model_credentials WHERE subscription_id=$1', [subscription.id])).rows[0].api_key_ciphertext;
+    assert.notEqual(storedCredential, 'anthropic-test-key-12345');
+    assert.equal(storedCredential.includes('anthropic-test-key-12345'), false);
+    const providerSetting = await api('GET', `/api/member/agent-subscriptions/${subscription.id}/model-provider`, { token: customer });
+    expectStatus(providerSetting, 200);
+    assert.equal(providerSetting.body.provider, 'anthropic');
+    await api('POST', `/api/member/agents/${created.body.item.id}/activate`, { token: customer, body: {} });
+    const run = await api('POST', `/api/member/agents/${created.body.item.id}/run`, { token: customer, body: { task: 'Make a short plan.' } });
+    expectStatus(run, 202);
+    const cancel = await api('POST', `/api/member/agent-subscriptions/${subscription.id}/cancel`, { token: customer, body: {} });
+    expectStatus(cancel, 200);
+    assert.equal(cancel.body.item.cancel_at_period_end, true);
+  });
+
   const idOf = async (email) => (await pool.query('SELECT id FROM users WHERE email = $1', [email])).rows[0].id;
   const setTier = (id, t, status = 'active') => api('PATCH', `/api/admin/users/${id}/membership`, { token: admin, body: { tier: t, status, notify: false } });
   const setVvip = (enabled) => api('PATCH', '/api/admin/features/vvip_purchase', { token: admin, body: { enabled } });

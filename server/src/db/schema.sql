@@ -680,3 +680,258 @@ CREATE TABLE IF NOT EXISTS live_rooms (
 INSERT INTO live_rooms (room_key, title) VALUES
   ('everyone', 'Live for everyone'), ('free', 'Free members live'), ('vip', 'VIP live room'), ('vvip', 'VVIP live room')
   ON CONFLICT (room_key) DO NOTHING;
+
+-- ------------------------------------------------------------------ Ghost AI marketplace foundation
+-- Agent execution remains behind the private server. Only public descriptions and capabilities
+-- are returned to customers; backend IDs and execution configuration are admin-only.
+CREATE TABLE IF NOT EXISTS ai_agent_folders (
+  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  parent_folder_id  UUID REFERENCES ai_agent_folders(id) ON DELETE SET NULL,
+  name              TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 120),
+  slug              TEXT NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'),
+  description       TEXT,
+  created_by        UUID REFERENCES users(id) ON DELETE SET NULL,
+  updated_by        UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ai_agent_folders_parent_idx ON ai_agent_folders(parent_folder_id);
+
+CREATE TABLE IF NOT EXISTS ai_agents (
+  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  folder_id         UUID REFERENCES ai_agent_folders(id) ON DELETE SET NULL,
+  slug              TEXT NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'),
+  name              TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 160),
+  description       TEXT NOT NULL DEFAULT '',
+  icon              TEXT NOT NULL DEFAULT 'sparkles',
+  cover_url         TEXT,
+  capabilities      JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(capabilities) = 'array'),
+  backend_agent_id  TEXT,
+  execution_config  JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(execution_config) = 'object'),
+  price_minor       BIGINT NOT NULL DEFAULT 0 CHECK (price_minor >= 0),
+  yearly_price_minor BIGINT CHECK (yearly_price_minor IS NULL OR yearly_price_minor >= 0),
+  currency          TEXT NOT NULL DEFAULT 'NGN' CHECK (currency ~ '^[A-Z]{3}$'),
+  billing_period    TEXT NOT NULL DEFAULT 'monthly' CHECK (billing_period IN ('monthly', 'yearly', 'one_time')),
+  trial_days        INTEGER NOT NULL DEFAULT 0 CHECK (trial_days BETWEEN 0 AND 90),
+  usage_limit       INTEGER CHECK (usage_limit IS NULL OR usage_limit > 0),
+  status            TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'disabled')),
+  created_by        UUID REFERENCES users(id) ON DELETE SET NULL,
+  updated_by        UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (status <> 'published' OR (backend_agent_id IS NOT NULL AND length(trim(backend_agent_id)) > 0))
+);
+CREATE INDEX IF NOT EXISTS ai_agents_folder_idx ON ai_agents(folder_id, name);
+CREATE INDEX IF NOT EXISTS ai_agents_catalog_idx ON ai_agents(status, folder_id, name);
+
+CREATE TABLE IF NOT EXISTS ai_agent_questionnaires (
+  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  agent_id          UUID NOT NULL UNIQUE REFERENCES ai_agents(id) ON DELETE CASCADE,
+  title             TEXT NOT NULL DEFAULT 'Agent setup',
+  description       TEXT NOT NULL DEFAULT '',
+  status            TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
+  published_at      TIMESTAMPTZ,
+  updated_by        UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS ai_agent_questions (
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  questionnaire_id    UUID NOT NULL REFERENCES ai_agent_questionnaires(id) ON DELETE CASCADE,
+  field_type          TEXT NOT NULL CHECK (field_type IN ('short_text', 'long_text', 'single_choice', 'multiple_choice', 'yes_no', 'number', 'date', 'file_upload', 'url')),
+  title               TEXT NOT NULL CHECK (length(trim(title)) BETWEEN 1 AND 500),
+  description         TEXT NOT NULL DEFAULT '',
+  is_required         BOOLEAN NOT NULL DEFAULT FALSE,
+  answer_options      JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(answer_options) = 'array'),
+  validation          JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(validation) = 'object'),
+  conditional_visibility JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(conditional_visibility) = 'object'),
+  sort_order          INTEGER NOT NULL DEFAULT 0,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ai_agent_questions_order_idx ON ai_agent_questions(questionnaire_id, sort_order, created_at);
+
+ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS system_prompt TEXT NOT NULL DEFAULT '';
+ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS paystack_monthly_plan_code TEXT;
+ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS paystack_yearly_plan_code TEXT;
+ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS paystack_monthly_plan_price BIGINT;
+ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS paystack_yearly_plan_price BIGINT;
+
+CREATE TABLE IF NOT EXISTS ai_agent_subscriptions (
+  id                        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id                   UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  agent_id                  UUID NOT NULL REFERENCES ai_agents(id) ON DELETE RESTRICT,
+  status                    TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'trialing', 'active', 'past_due', 'paused', 'cancelled', 'expired')),
+  execution_status          TEXT NOT NULL DEFAULT 'needs_setup' CHECK (execution_status IN ('needs_setup', 'configured', 'active', 'paused')),
+  billing_period            TEXT NOT NULL CHECK (billing_period IN ('monthly', 'yearly', 'one_time')),
+  price_minor               BIGINT NOT NULL CHECK (price_minor >= 0),
+  currency                  TEXT NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+  current_period_start      TIMESTAMPTZ,
+  current_period_end        TIMESTAMPTZ,
+  cancel_at_period_end      BOOLEAN NOT NULL DEFAULT FALSE,
+  provider                  TEXT NOT NULL DEFAULT 'paystack' CHECK (provider IN ('paystack', 'admin')),
+  provider_customer_code    TEXT,
+  provider_subscription_code TEXT UNIQUE,
+  provider_cancel_token     TEXT,
+  cancelled_at              TIMESTAMPTZ,
+  created_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (user_id, agent_id)
+);
+CREATE INDEX IF NOT EXISTS ai_agent_subscriptions_user_idx ON ai_agent_subscriptions(user_id, status, current_period_end);
+CREATE INDEX IF NOT EXISTS ai_agent_subscriptions_agent_idx ON ai_agent_subscriptions(agent_id, status);
+ALTER TABLE ai_agent_subscriptions ADD COLUMN IF NOT EXISTS execution_status TEXT NOT NULL DEFAULT 'needs_setup'
+  CHECK (execution_status IN ('needs_setup', 'configured', 'active', 'paused'));
+ALTER TABLE ai_agent_subscriptions ADD COLUMN IF NOT EXISTS provider_cancel_token TEXT;
+
+-- Customer model API credentials are optional BYOK settings. They are encrypted by the server
+-- before persistence and are never returned by member or admin catalog endpoints.
+CREATE TABLE IF NOT EXISTS ai_agent_model_credentials (
+  id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  subscription_id    UUID NOT NULL UNIQUE REFERENCES ai_agent_subscriptions(id) ON DELETE CASCADE,
+  user_id            UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider           TEXT NOT NULL CHECK (provider IN ('openai','anthropic','openrouter','groq','together')),
+  model              TEXT NOT NULL CHECK (length(trim(model)) BETWEEN 1 AND 200),
+  api_key_ciphertext TEXT NOT NULL,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ai_agent_model_credentials_owner_idx ON ai_agent_model_credentials(user_id,subscription_id);
+
+CREATE TABLE IF NOT EXISTS agent_billing_records (
+  id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id              UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  agent_id             UUID NOT NULL REFERENCES ai_agents(id) ON DELETE RESTRICT,
+  subscription_id      UUID REFERENCES ai_agent_subscriptions(id) ON DELETE SET NULL,
+  reference            TEXT NOT NULL UNIQUE,
+  provider_reference   TEXT UNIQUE,
+  billing_kind         TEXT NOT NULL CHECK (billing_kind IN ('initial', 'renewal', 'one_time')),
+  amount_minor         BIGINT NOT NULL CHECK (amount_minor >= 0),
+  currency             TEXT NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+  status               TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'failed', 'review', 'refunded')),
+  verified_via         TEXT CHECK (verified_via IN ('callback', 'webhook')),
+  gateway_response     TEXT,
+  raw                  JSONB,
+  paid_at              TIMESTAMPTZ,
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS agent_billing_user_idx ON agent_billing_records(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_agent_responses (
+  id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id            UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  agent_id           UUID NOT NULL REFERENCES ai_agents(id) ON DELETE CASCADE,
+  questionnaire_id   UUID NOT NULL REFERENCES ai_agent_questionnaires(id) ON DELETE CASCADE,
+  answers            JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(answers) = 'object'),
+  updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (user_id, agent_id)
+);
+CREATE INDEX IF NOT EXISTS ai_agent_responses_owner_idx ON ai_agent_responses(user_id, agent_id);
+
+CREATE TABLE IF NOT EXISTS ai_agent_executions (
+  id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id              UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  agent_id             UUID NOT NULL REFERENCES ai_agents(id) ON DELETE RESTRICT,
+  subscription_id      UUID REFERENCES ai_agent_subscriptions(id) ON DELETE SET NULL,
+  source               TEXT NOT NULL CHECK (source IN ('website', 'chatgpt', 'claude')),
+  status               TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
+  request_data         JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(request_data) = 'object'),
+  result_data          JSONB CHECK (result_data IS NULL OR jsonb_typeof(result_data) = 'object'),
+  error_message        TEXT,
+  cancel_requested     BOOLEAN NOT NULL DEFAULT FALSE,
+  model                TEXT,
+  provider             TEXT,
+  input_tokens         INTEGER NOT NULL DEFAULT 0 CHECK (input_tokens >= 0),
+  output_tokens        INTEGER NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
+  cost_microusd        BIGINT NOT NULL DEFAULT 0 CHECK (cost_microusd >= 0),
+  attempts             INTEGER NOT NULL DEFAULT 0,
+  queued_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
+  started_at           TIMESTAMPTZ,
+  finished_at          TIMESTAMPTZ,
+  expires_at           TIMESTAMPTZ NOT NULL DEFAULT (now() + interval '30 days'),
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ai_agent_executions_queue_idx ON ai_agent_executions(status, queued_at);
+CREATE INDEX IF NOT EXISTS ai_agent_executions_owner_idx ON ai_agent_executions(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS ai_agent_executions_agent_idx ON ai_agent_executions(agent_id, status, created_at DESC);
+ALTER TABLE ai_agent_executions ADD COLUMN IF NOT EXISTS provider TEXT;
+
+CREATE TABLE IF NOT EXISTS ai_agent_usage (
+  id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  execution_id       UUID NOT NULL UNIQUE REFERENCES ai_agent_executions(id) ON DELETE CASCADE,
+  user_id            UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  agent_id           UUID NOT NULL REFERENCES ai_agents(id) ON DELETE RESTRICT,
+  subscription_id    UUID REFERENCES ai_agent_subscriptions(id) ON DELETE SET NULL,
+  input_tokens       INTEGER NOT NULL DEFAULT 0,
+  output_tokens      INTEGER NOT NULL DEFAULT 0,
+  cost_microusd      BIGINT NOT NULL DEFAULT 0,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ai_agent_usage_period_idx ON ai_agent_usage(subscription_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_agent_files (
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  agent_id            UUID NOT NULL REFERENCES ai_agents(id) ON DELETE CASCADE,
+  uploaded_by         UUID REFERENCES users(id) ON DELETE SET NULL,
+  storage_public_id   TEXT NOT NULL,
+  original_filename   TEXT NOT NULL,
+  content_type        TEXT NOT NULL,
+  bytes               BIGINT NOT NULL CHECK (bytes > 0),
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (agent_id, storage_public_id)
+);
+CREATE INDEX IF NOT EXISTS ai_agent_files_agent_idx ON ai_agent_files(agent_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcp_connections (
+  id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id            UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider           TEXT NOT NULL CHECK (provider IN ('chatgpt', 'claude')),
+  oauth_client_id    TEXT NOT NULL,
+  scopes             TEXT[] NOT NULL DEFAULT '{}',
+  status             TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_seen_at       TIMESTAMPTZ,
+  revoked_at         TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS mcp_connections_owner_idx ON mcp_connections(user_id, provider, status);
+
+CREATE TABLE IF NOT EXISTS oauth_clients (
+  client_id                 TEXT PRIMARY KEY,
+  client_name               TEXT NOT NULL,
+  client_uri                TEXT,
+  redirect_uris             JSONB NOT NULL CHECK (jsonb_typeof(redirect_uris) = 'array'),
+  grant_types               TEXT[] NOT NULL DEFAULT ARRAY['authorization_code', 'refresh_token'],
+  response_types            TEXT[] NOT NULL DEFAULT ARRAY['code'],
+  token_endpoint_auth_method TEXT NOT NULL DEFAULT 'none',
+  created_at                TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS oauth_authorization_codes (
+  code_hash            TEXT PRIMARY KEY,
+  client_id            TEXT NOT NULL REFERENCES oauth_clients(client_id) ON DELETE CASCADE,
+  user_id              UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  connection_id        UUID NOT NULL REFERENCES mcp_connections(id) ON DELETE CASCADE,
+  resource             TEXT NOT NULL,
+  redirect_uri         TEXT NOT NULL,
+  scope                TEXT NOT NULL,
+  code_challenge       TEXT NOT NULL,
+  expires_at           TIMESTAMPTZ NOT NULL,
+  used_at              TIMESTAMPTZ,
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS oauth_refresh_tokens (
+  token_hash           TEXT PRIMARY KEY,
+  client_id            TEXT NOT NULL REFERENCES oauth_clients(client_id) ON DELETE CASCADE,
+  user_id              UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  connection_id        UUID NOT NULL REFERENCES mcp_connections(id) ON DELETE CASCADE,
+  resource             TEXT NOT NULL,
+  scope                TEXT NOT NULL,
+  expires_at           TIMESTAMPTZ NOT NULL,
+  revoked_at           TIMESTAMPTZ,
+  replaced_by_hash     TEXT,
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS oauth_refresh_owner_idx ON oauth_refresh_tokens(user_id, client_id, revoked_at);

@@ -17,6 +17,11 @@ import { HttpError } from '../utils/http.js';
 import { featureCatalogue } from '../services/feature-cards.js';
 import { roomsForMember } from '../services/live-rooms.js';
 import { getForMember, listForMember, markRead, unreadCount } from '../services/announcements.js';
+import { enqueueAgentExecution, getAgentExecution, cancelAgentExecution, configureAgentForMember, activateAgentForMember, customerUsage } from '../services/agent-engine.js';
+import { agentDetailsForMember } from '../services/agent-engine.js';
+import { cancelAgentSubscription, customerSubscriptions, startAgentCheckout, verifyAgentBilling } from '../services/agent-billing.js';
+import { customerFileSignature, registerCustomerAgentFile } from '../services/agent-files.js';
+import { getCustomerProviderSetting, saveCustomerProviderSetting, removeCustomerProviderSetting } from '../services/ai-provider.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -39,6 +44,105 @@ async function ensureEnrolled(userId, programId) {
 router.get('/features', ah(async (req, res) => {
   res.json(await featureCatalogue(req.user, req.access));
 }));
+
+// Published Ghost AI listings are public to signed-in members. The projection intentionally
+// excludes backend_agent_id and execution_config: those values stay behind the admin API.
+router.get('/agents', ah(async (req, res) => {
+  const filters = ["a.status = 'published'"];
+  const params = [];
+  if (req.query.search) {
+    params.push(`%${String(req.query.search).trim().slice(0, 100)}%`);
+    filters.push(`(a.name ILIKE $${params.length} OR a.description ILIKE $${params.length} OR a.slug ILIKE $${params.length})`);
+  }
+  if (req.query.folderId) {
+    params.push(parse(uuid, req.query.folderId));
+    filters.push(`a.folder_id = $${params.length}`);
+  }
+  const order = ({
+    name: 'a.name ASC', price_asc: 'a.price_minor ASC, a.name ASC', price_desc: 'a.price_minor DESC, a.name ASC', newest: 'a.created_at DESC',
+  })[String(req.query.sort || '')] || 'a.name ASC';
+  const { rows } = await query(
+    `SELECT a.id, a.slug, a.name, a.description, a.icon, a.cover_url, a.capabilities, a.price_minor, a.yearly_price_minor, a.currency,
+            a.billing_period, a.trial_days, a.usage_limit, f.id AS folder_id, f.name AS folder_name,
+            s.status AS subscription_status, s.execution_status
+       FROM ai_agents a LEFT JOIN ai_agent_folders f ON f.id = a.folder_id
+       LEFT JOIN ai_agent_subscriptions s ON s.agent_id = a.id AND s.user_id = $${params.length + 1}
+      WHERE ${filters.join(' AND ')} ORDER BY ${order}`,
+    [...params, req.user.id],
+  );
+  res.json({ items: rows });
+}));
+
+router.get('/agents/:id', ah(async (req, res) => {
+  const agent = await agentDetailsForMember(parse(uuid, req.params.id), req.user.id);
+  if (!agent) throw notFound('Agent not found.');
+  res.json({ item: agent });
+}));
+
+router.post('/agents/:id/checkout', ah(async (req, res) => {
+  const agentId = parse(uuid, req.params.id);
+  const period = z.enum(['monthly', 'yearly', 'one_time']).parse(req.body?.period || 'monthly');
+  res.status(201).json(await startAgentCheckout({ user: req.user, agentId, period }));
+}));
+
+router.post('/agents/:id/files/signature', ah(async (req, res) => {
+  const agentId = parse(uuid, req.params.id);
+  const body = parse(z.object({ filename: z.string().trim().min(1).max(240), content_type: z.string().max(150), bytes: z.number().int().positive() }), req.body);
+  res.json(await customerFileSignature(req.user.id, agentId, body));
+}));
+router.post('/agents/:id/files', ah(async (req, res) => {
+  const agentId = parse(uuid, req.params.id);
+  const upload = parse(z.object({ public_id: z.string().min(1).max(500), version: z.union([z.number(), z.string()]), signature: z.string().min(10).max(100), resource_type: z.literal('raw'), type: z.literal('authenticated'), bytes: z.number().int().positive(), format: z.string().max(12), original_filename: z.string().max(240), content_type: z.string().max(150) }), req.body);
+  res.status(201).json({ item: await registerCustomerAgentFile({ userId: req.user.id, agentId, upload }) });
+}));
+
+router.get('/agents/:id/questionnaire', ah(async (req, res) => {
+  const agentId = parse(uuid, req.params.id);
+  const { rows: sub } = await query(`SELECT id FROM ai_agent_subscriptions WHERE user_id = $1 AND agent_id = $2 AND status IN ('active','trialing') AND (current_period_end IS NULL OR current_period_end > now())`, [req.user.id, agentId]);
+  if (!sub.length) throw forbidden('Subscribe to this agent to configure it.');
+  const { rows: forms } = await query(`SELECT id, title, description FROM ai_agent_questionnaires WHERE agent_id = $1 AND status = 'published'`, [agentId]);
+  if (!forms.length) return res.json({ questionnaire: null, questions: [], answers: {} });
+  const { rows: questions } = await query(`SELECT id, field_type, title, description, is_required, answer_options, validation, conditional_visibility, sort_order FROM ai_agent_questions WHERE questionnaire_id = $1 ORDER BY sort_order, created_at`, [forms[0].id]);
+  const { rows: response } = await query('SELECT answers, updated_at FROM ai_agent_responses WHERE user_id = $1 AND agent_id = $2', [req.user.id, agentId]);
+  res.json({ questionnaire: forms[0], questions, answers: response[0]?.answers || {}, updated_at: response[0]?.updated_at || null });
+}));
+
+router.put('/agents/:id/configuration', ah(async (req, res) => {
+  res.json({ item: await configureAgentForMember({ userId: req.user.id, agentId: parse(uuid, req.params.id), answers: req.body?.answers }) });
+}));
+
+router.post('/agents/:id/activate', ah(async (req, res) => {
+  res.json({ item: await activateAgentForMember(req.user.id, parse(uuid, req.params.id), true) });
+}));
+router.post('/agents/:id/pause', ah(async (req, res) => {
+  res.json({ item: await activateAgentForMember(req.user.id, parse(uuid, req.params.id), false) });
+}));
+
+router.post('/agents/:id/run', ah(async (req, res) => {
+  const result = await enqueueAgentExecution({ userId: req.user.id, agentId: parse(uuid, req.params.id), source: 'website', task: req.body?.task });
+  res.status(202).json(result);
+}));
+
+router.get('/agent-subscriptions', ah(async (req, res) => res.json({ items: await customerSubscriptions(req.user.id) })));
+router.post('/agent-subscriptions/:id/cancel', ah(async (req, res) => res.json({ item: await cancelAgentSubscription(req.user.id, parse(uuid, req.params.id)) })));
+router.get('/agent-subscriptions/:id/model-provider', ah(async (req, res) => res.json(await getCustomerProviderSetting(req.user.id, parse(uuid, req.params.id)))));
+router.put('/agent-subscriptions/:id/model-provider', ah(async (req, res) => {
+  const data = parse(z.object({ provider: z.enum(['openai','anthropic','openrouter','groq','together']), model: z.string().trim().min(1).max(200), api_key: z.string().min(8).max(4096) }), req.body);
+  res.json(await saveCustomerProviderSetting(req.user.id, parse(uuid, req.params.id), data));
+}));
+router.delete('/agent-subscriptions/:id/model-provider', ah(async (req, res) => res.json(await removeCustomerProviderSetting(req.user.id, parse(uuid, req.params.id)))));
+router.get('/agent-usage', ah(async (req, res) => res.json({ items: await customerUsage(req.user.id) })));
+router.get('/agent-executions', ah(async (req, res) => {
+  const { rows } = await query(`SELECT e.id, e.agent_id, a.name AS agent_name, e.source, e.status, e.error_message, e.created_at, e.finished_at
+    FROM ai_agent_executions e JOIN ai_agents a ON a.id = e.agent_id WHERE e.user_id = $1 ORDER BY e.created_at DESC LIMIT 100`, [req.user.id]);
+  res.json({ items: rows });
+}));
+router.get('/agent-executions/:id', ah(async (req, res) => {
+  const item = await getAgentExecution(req.user.id, parse(uuid, req.params.id));
+  if (!item) throw notFound('Agent execution not found.');
+  res.json({ item });
+}));
+router.post('/agent-executions/:id/cancel', ah(async (req, res) => res.json({ item: await cancelAgentExecution(req.user.id, parse(uuid, req.params.id)) })));
 
 // ---------------------------------------------------------------- Live rooms
 

@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
-  BarChart3, Bell, CalendarRange, Clapperboard, Layers, LayoutGrid, PieChart, PlusSquare, Radio, ClipboardList, CreditCard, Crown, Eye, Film, FolderOpen,
+  BarChart3, Bell, CalendarRange, Clapperboard, Layers, LayoutGrid, PieChart, PlusSquare, Radio, ClipboardList, CreditCard, Crown, Eye, Film, FolderOpen, Bot, FolderTree,
   History, ImageIcon, Inbox, Megaphone, PenSquare, ShieldOff, Activity, LayoutTemplate, LogOut, Mail, Menu, MessageCircle, MessageCircleQuestion, Plug, ToggleRight,
   Newspaper, Send, Users, Video, X,
 } from 'lucide-react';
@@ -23,6 +23,10 @@ const GROUPS = [
     ['/admin/payments', 'Payments', CreditCard],
     ['/admin/memberships', 'Memberships & VVIP', Crown],
     ['/admin/feature-cards', 'Feature catalogue', LayoutGrid],
+  ]],
+  ['GHOST AI MANAGEMENT', [
+    ['/admin/ghost-ai', 'Agent management', Bot],
+    ['/admin/ghost-ai/folders', 'Agent folders', FolderTree],
   ]],
   ['Training', [
     ['/admin/live', 'Live rooms', Radio],

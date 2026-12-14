@@ -51,7 +51,7 @@ export function Login() {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  if (user) return <Navigate to={homePathFor(user)} replace />;
+  if (user) return <Navigate to={location.state?.from || homePathFor(user)} replace />;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -60,7 +60,7 @@ export function Login() {
     try {
       const u = await login(form.email, form.password);
       const back = location.state?.from;
-      navigate(back && u.role !== 'super_admin' && u.onboardingStep === 'complete' ? back : homePathFor(u), { replace: true });
+      navigate(back && (back.startsWith('/oauth/authorize') || (u.role !== 'super_admin' && u.onboardingStep === 'complete')) ? back : homePathFor(u), { replace: true });
     } catch (err) {
       setError(err.message);
       setBusy(false);

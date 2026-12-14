@@ -37,11 +37,23 @@ export function newReference(tier) {
   return `GOP-${tier.toUpperCase()}-${Date.now().toString(36)}-${crypto.randomBytes(6).toString('hex')}`.toUpperCase();
 }
 
-export function initializeTransaction({ email, amountKobo, reference, callbackUrl, metadata }) {
+export function initializeTransaction({ email, amountKobo, reference, callbackUrl, metadata, planCode }) {
   return paystackRequest('/transaction/initialize', {
     method: 'POST',
-    body: { email, amount: amountKobo, currency: 'NGN', reference, callback_url: callbackUrl, metadata },
+    body: { email, amount: amountKobo, currency: 'NGN', reference, callback_url: callbackUrl, metadata, ...(planCode ? { plan: planCode } : {}) },
   });
+}
+
+export function createRecurringPlan({ name, amountMinor, currency, interval, description }) {
+  return paystackRequest('/plan', { method: 'POST', body: { name, amount: amountMinor, currency, interval, description, send_invoices: false, send_sms: false } });
+}
+
+export function disableRecurringSubscription(code, token) {
+  return paystackRequest('/subscription/disable', { method: 'POST', body: { code, token } });
+}
+
+export function subscriptionManagementLink(code) {
+  return paystackRequest(`/subscription/${encodeURIComponent(code)}/manage/link`);
 }
 
 export function verifyTransaction(reference) {

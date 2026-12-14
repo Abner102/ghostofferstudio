@@ -33,15 +33,15 @@ export function uploadSignature(subfolder = 'media', kind = 'image', { authentic
     signature,
     ...(authenticated ? { type: 'authenticated' } : {}),
     // Videos use the video endpoint, which accepts chunked uploads for large files.
-    uploadUrl: `https://api.cloudinary.com/v1_1/${config.cloudinary.cloudName}/${kind === 'video' ? 'video' : 'auto'}/upload`,
+    uploadUrl: `https://api.cloudinary.com/v1_1/${config.cloudinary.cloudName}/${kind === 'video' ? 'video' : kind === 'raw' ? 'raw' : 'auto'}/upload`,
   };
 }
 
 /** Deletes a stored file. Never throws: a failed delete is logged, not shown to the admin as an error. */
-export async function destroyAsset(publicId, resourceType) {
+export async function destroyAsset(publicId, resourceType, { authenticated = false } = {}) {
   if (!cloudinaryConfigured()) return false;
   try {
-    await cloudinary.uploader.destroy(publicId, { resource_type: resourceType, invalidate: true });
+    await cloudinary.uploader.destroy(publicId, { resource_type: resourceType, ...(authenticated ? { type: 'authenticated' } : {}), invalidate: true });
     return true;
   } catch (err) {
     console.error('[media] could not delete from Cloudinary', publicId, err?.message || err);

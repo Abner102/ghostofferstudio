@@ -20,6 +20,7 @@ import pushRoutes from './routes/push.js';
 import { runSchedulerTick } from './services/scheduler.js';
 import { handleDeliveryEvent } from './services/campaigns.js';
 import { verifyWebhookSignature } from './services/email.js';
+import oauthMcpRoutes from './routes/oauth-mcp.js';
 
 export function createApp() {
   const app = express();
@@ -90,6 +91,20 @@ export function createApp() {
   });
 
   app.use('/api/auth', authRoutes);
+  app.use('/api/oauth', oauthMcpRoutes);
+  app.use('/api/mcp', oauthMcpRoutes);
+  app.get('/.well-known/oauth-authorization-server', (_req, res) => res.json({
+    issuer: config.mcp.issuerUrl.replace(/\/$/, ''),
+    authorization_endpoint: `${config.mcp.issuerUrl.replace(/\/$/, '')}/api/oauth/authorize`,
+    token_endpoint: `${config.mcp.issuerUrl.replace(/\/$/, '')}/api/oauth/token`,
+    registration_endpoint: `${config.mcp.issuerUrl.replace(/\/$/, '')}/api/oauth/register`,
+    response_types_supported: ['code'], response_modes_supported: ['query'], grant_types_supported: ['authorization_code', 'refresh_token'],
+    code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], scopes_supported: ['agents:read', 'agents:run', 'agents:configure', 'subscriptions:read'], client_id_metadata_document_supported: false,
+  }));
+  for (const provider of ['openai', 'claude']) app.get(`/.well-known/oauth-protected-resource/api/mcp/${provider}`, (_req, res) => res.json({
+    resource: `${config.mcp.issuerUrl.replace(/\/$/, '')}/api/mcp/${provider}`,
+    authorization_servers: [config.mcp.issuerUrl.replace(/\/$/, '')], bearer_methods_supported: ['header'], scopes_supported: ['agents:read', 'agents:run', 'agents:configure', 'subscriptions:read'],
+  }));
   app.use('/api/public', publicRoutes);
   app.use('/api/onboarding', onboardingRoutes);
   app.use('/api/member', memberRoutes);

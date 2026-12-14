@@ -27,6 +27,8 @@ const Dashboard = lazy(() => import('./pages/member/Dashboard'));
 const VideoLessons = lazy(() => import('./pages/member/VideoLessons'));
 const FeatureCatalogue = lazy(() => import('./components/FeatureCatalogue'));
 const AnnouncementsPage = lazy(() => import('./pages/member/Announcements'));
+const AgentMarketplace = lazy(() => import('./pages/member/AgentMarketplace'));
+const OAuthAuthorize = lazy(() => import('./pages/OAuthAuthorize'));
 const LiveRooms = lazy(() => import('./pages/member/LiveRooms'));
 const AssignmentsPage = named(memberPages, 'AssignmentsPage');
 const LibraryPage = named(memberPages, 'LibraryPage');
@@ -55,6 +57,7 @@ const AdminAnnouncements = lazy(() => import('./pages/admin/AdminAnnouncements')
 const AdminLive = lazy(() => import('./pages/admin/AdminLive'));
 const AdminMessages = lazy(() => import('./pages/admin/AdminMessages'));
 const AdminFeatureCards = lazy(() => import('./pages/admin/AdminFeatureCards'));
+const AdminGhostAi = lazy(() => import('./pages/admin/AdminGhostAi'));
 const pick = (loader, name) => lazy(() => loader().then((m) => ({ default: m[name] })));
 const A = {
   Overview: pick(people, 'Overview'), Members: pick(people, 'Members'), Payments: pick(people, 'Payments'), Memberships: pick(people, 'Memberships'),
@@ -110,6 +113,7 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/unsubscribe" element={<Unsubscribe />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/oauth/authorize" element={<OAuthAuthorize />} />
 
         <Route path="/welcome" element={<RequireMember allowDuringOnboarding><Welcome /></RequireMember>} />
         <Route path="/membership" element={<RequireMember allowDuringOnboarding><Membership /></RequireMember>} />
@@ -124,6 +128,7 @@ export default function App() {
           <Route path="library" element={<LibraryPage />} />
           <Route path="lessons" element={<VideoLessons />} />
           <Route path="features" element={<FeatureCatalogue title="All features" />} />
+          <Route path="agents" element={<AgentMarketplace />} />
           <Route path="resources" element={<ResourcesPage />} />
           <Route path="assignments" element={<AssignmentsPage />} />
           <Route path="questions" element={<QuestionsPage />} />
@@ -161,6 +166,8 @@ export default function App() {
           <Route path="campaigns/:id" element={<A.CampaignDetail />} />
           <Route path="campaigns/:id/edit" element={<A.CampaignComposer key="edit" />} />
           <Route path="feature-cards" element={<AdminFeatureCards />} />
+          <Route path="ghost-ai" element={<AdminGhostAi />} />
+          <Route path="ghost-ai/folders" element={<AdminGhostAi foldersOnly />} />
           <Route path="content-videos" element={<A.ContentVideos />} />
           <Route path="content-videos/new" element={<A.VideoEditor key="new" />} />
           <Route path="content-videos/series" element={<A.ContentSeries />} />

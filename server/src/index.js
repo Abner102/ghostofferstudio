@@ -4,6 +4,7 @@ import { migrate } from './db/migrate.js';
 import { pool } from './db/pool.js';
 import { startScheduler, stopScheduler } from './services/scheduler.js';
 import { missingEmailSettings } from './services/email.js';
+import { startAgentWorker, stopAgentWorker } from './services/agent-engine.js';
 
 /** Says at startup whether email can be sent, naming missing settings but never their values. */
 function reportEmailSetup() {
@@ -47,12 +48,14 @@ async function main() {
     console.log(`[api] Ghost Offers Studio API listening on port ${config.port}`);
   });
   startScheduler();
+  startAgentWorker();
   reportEmailSetup();
   reportLiveReadiness();
 
   const shutdown = (signal) => {
     console.log(`[api] ${signal} received, shutting down`);
     stopScheduler();
+    stopAgentWorker();
     server.close(() => pool.end().finally(() => process.exit(0)));
     setTimeout(() => process.exit(1), 10_000).unref();
   };
