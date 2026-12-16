@@ -21,6 +21,9 @@ export async function migrate({ log = console.log } = {}) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // Multiple app instances can start against the same database during a deploy. Serialize
+    // their schema and default-data migrations to avoid DDL lock-order deadlocks.
+    await client.query('SELECT pg_advisory_xact_lock(731946205)');
     // Safety for deploys on a shared database: wait at most 60s for a table lock (then fail with a clear
     // message instead of the 2-minute statement timeout), and if this process dies mid-migration the
     // database ends the abandoned transaction after 60s, so it can never keep tables locked.
