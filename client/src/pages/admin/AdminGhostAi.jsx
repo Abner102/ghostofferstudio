@@ -1,6 +1,6 @@
 import BrainAdmin from './BrainAdmin';
-import { useEffect, useMemo, useState } from 'react';
-import { ClipboardList, FolderPlus, Pencil, Plus, Sparkles, Trash2, Files, Copy } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ClipboardList, FolderPlus, FolderUp, Pencil, Plus, Sparkles, Trash2, Files, Copy } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { ErrorBox, EmptyState, Field, Modal, Notice, PageLoader, Spinner, StatusPill, useApi, useToast } from '../../components/ui';
@@ -32,6 +32,8 @@ export default function AdminGhostAi({ foldersOnly = false }) {
   const [adminConnections, setAdminConnections] = useState([]);
   const [adminSubscriptions, setAdminSubscriptions] = useState([]);
   const [activity, setActivity] = useState([]);
+  const [folderFiles, setFolderFiles] = useState(null);
+  const folderPicker = useRef(null);
   const toast = useToast();
 
   const reload = async () => {
@@ -86,7 +88,7 @@ export default function AdminGhostAi({ foldersOnly = false }) {
       <AdminTitle title="Ghost AI Management" subtitle="Manage real agent listings and their private backend links. New agents start as drafts; nothing is prefilled as operational."
         actions={activeView === 'folders'
           ? <button className="btn btn-green" onClick={() => setEditingFolder({ ...BLANK_FOLDER })}><FolderPlus className="h-4 w-4" /> New folder</button>
-          : <button className="btn btn-green" onClick={() => setEditingAgent({ ...BLANK_AGENT })}><Plus className="h-4 w-4" /> Create new agent</button>} />
+          : <div className="flex flex-wrap gap-2"><button className="btn btn-green" onClick={() => setEditingAgent({ ...BLANK_AGENT })}><Plus className="h-4 w-4" /> Create new agent</button><button className="btn btn-outline" onClick={() => folderPicker.current?.click()}><FolderUp className="h-4 w-4" /> Upload agent folder</button><input ref={folderPicker} type="file" className="sr-only" multiple webkitdirectory="" aria-label="Select an agent setup folder from your computer" onChange={(e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) { setFolderFiles(files); setParams({ view: 'brain' }); } }} /></div>} />
       <div className="mb-5 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         <button className={`btn btn-sm ${activeView === 'overview' ? 'btn-green' : 'btn-outline'}`} onClick={() => { setParams({ view: 'overview' }); }}>Overview & operations</button>
         <button className={`btn btn-sm ${activeView==='brain'?'btn-green':'btn-outline'}`} onClick={()=>setParams({view:'brain'})}>Agentic AI Library</button>
@@ -95,7 +97,7 @@ export default function AdminGhostAi({ foldersOnly = false }) {
       </div>
       <Notice tone="blue">Publishing requires a backend agent ID. Agent prompts, execution settings and credentials stay on the server and are never included in customer catalog responses.</Notice>
 
-      {activeView==='brain' ? <BrainAdmin agents={agents} refresh={reload}/> : activeView === 'overview' && overview ? <GhostAiOverview overview={overview} connections={adminConnections} subscriptions={adminSubscriptions} activity={activity} refresh={reload} /> : activeView === 'folders' ? (
+      {activeView==='brain' ? <BrainAdmin agents={agents} refresh={reload} folderFiles={folderFiles} onFolderLoaded={() => setFolderFiles(null)}/> : activeView === 'overview' && overview ? <GhostAiOverview overview={overview} connections={adminConnections} subscriptions={adminSubscriptions} activity={activity} refresh={reload} /> : activeView === 'folders' ? (
         <section className="card mt-5 divide-y divide-slate-100">
           {folders.length ? folders.map((f) => (
             <div key={f.id} className="flex flex-wrap items-center gap-3 p-4">

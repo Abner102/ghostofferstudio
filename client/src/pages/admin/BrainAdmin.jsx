@@ -9,7 +9,7 @@ const request = (path, body, method = 'POST') =>
 const button = 'btn btn-sm btn-outline';
 const size = (n) => (n / 1024).toFixed(1) + ' KB';
 
-export default function BrainAdmin({ agents, refresh }) {
+export default function BrainAdmin({ agents, refresh, folderFiles = null, onFolderLoaded }) {
   const [agent, pick] = useState(agents[0]?.id || '');
   const [busy, set] = useState(false);
   const [selection, selectFiles] = useState([]);
@@ -20,6 +20,17 @@ export default function BrainAdmin({ agents, refresh }) {
   const [integrationCheck, setIntegrationCheck] = useState(null);
   const [setupSlug, setSetupSlug] = useState('');
   const toast = useToast();
+  useEffect(() => {
+    if (!folderFiles?.length) return;
+    if (folderFiles.length > 200 || folderFiles.reduce((n, file) => n + file.size, 0) > 5 * 1024 * 1024 - 100 * 1024) {
+      toast('Select at most 200 files totaling 4.9 MiB.', 'error');
+      onFolderLoaded?.();
+      return;
+    }
+    selectFiles(folderFiles.map((file) => ({ file, path: file.webkitRelativePath || file.name })));
+    setAnalysis(null); setPreview(null); setImported(null); setIntegrationCheck(null);
+    onFolderLoaded?.();
+  }, [folderFiles]);
   async function choose(e) {
     const input = [...e.target.files];
     e.target.value = '';
@@ -82,7 +93,7 @@ export default function BrainAdmin({ agents, refresh }) {
         </p>
         <div className="flex flex-wrap gap-2">
           <label className={`${button} btn-green`}>
-            <FolderUp size={16} /> 📁 Browse Computer – Select Agent Setup Folder
+            <FolderUp size={16} /> Browse Computer · Select Agent Setup Folder
             <input type="file" className="sr-only" disabled={busy} multiple webkitdirectory="" onChange={choose} />
           </label>
           <label className={button}>
