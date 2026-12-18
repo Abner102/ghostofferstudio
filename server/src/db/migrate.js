@@ -40,13 +40,16 @@ export async function migrate({ log = console.log } = {}) {
     await client.query(await readFile(path.join(here, 'workflows.sql'), 'utf8'));
     await client.query(await readFile(path.join(here, 'three-tier-models.sql'), 'utf8'));
 
+    await client.query(await readFile(path.join(here, 'workforce.sql'), 'utf8'));
+
     // Never overwrite an administrator's choices during a rolling deployment.
     for (const [code,{provider,modelId}] of Object.entries(config.ghostAi.models)) {
       const [family,input,output] = {basic:['Qwen',90000,550000],pro:['DeepSeek',259000,800000],premium:['Claude Sonnet',2000000,10000000]}[code];
-      if ((await client.query('SELECT 1 FROM studio_tier_models WHERE code=$1',[code])).rowCount) continue;
+      const {rows:[existing]}=await client.query('SELECT env_model FROM studio_tier_models WHERE code=$1',[code]);
+      if (existing?.env_model===modelId) continue;
       await client.query(`INSERT INTO studio_models(label,provider,model,enabled,premium,input_cost,output_cost)
         VALUES($1,$2,$3,true,$4,$5,$6) ON CONFLICT(provider,model) DO NOTHING`,[family,provider,modelId,code!=='basic',input,output]);
-      await client.query(`INSERT INTO studio_tier_models(code,model_id) SELECT $1,id FROM studio_models WHERE provider=$2 AND model=$3 ON CONFLICT DO NOTHING`,[code,provider,modelId]);
+      await client.query(`INSERT INTO studio_tier_models(code,model_id,env_model) SELECT $1,id,$3 FROM studio_models WHERE provider=$2 AND model=$3 ON CONFLICT(code) DO UPDATE SET model_id=excluded.model_id,env_model=excluded.env_model,updated_at=now()`,[code,provider,modelId]);
     }
     for (const p of PLAN_DEFAULTS) {
       await client.query(

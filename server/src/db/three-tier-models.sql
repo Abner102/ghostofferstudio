@@ -24,9 +24,10 @@ CREATE TABLE IF NOT EXISTS affiliate_rules(
  recurring boolean NOT NULL DEFAULT false, hold_days int NOT NULL DEFAULT 14 CHECK(hold_days>=0),minimum bigint NOT NULL DEFAULT 0);
 ALTER TABLE affiliate_rules ENABLE ROW LEVEL SECURITY;
 CREATE OR REPLACE FUNCTION tier_model_valid(tier text,provider text,model text) RETURNS boolean LANGUAGE SQL IMMUTABLE AS $$
- SELECT CASE tier WHEN 'basic' THEN provider='openrouter' AND model LIKE 'qwen/%'
- WHEN 'pro' THEN provider='openrouter' AND model LIKE 'deepseek/%'
- WHEN 'premium' THEN provider='anthropic' AND model LIKE 'claude-%sonnet%' ELSE false END
+ SELECT CASE tier WHEN 'basic' THEN provider='openrouter' AND model ~ '^qwen/qwen[a-z0-9._-]*$'
+ WHEN 'pro' THEN provider='openrouter' AND model ~ '^deepseek/deepseek[a-z0-9._-]*$'
+
+ WHEN 'premium' THEN provider='anthropic' AND model ~ '^claude-([0-9-]+-)?sonnet-[a-z0-9-]+$' ELSE false END
 $$;
 ALTER TABLE affiliate_commissions ADD COLUMN IF NOT EXISTS eligible_at timestamptz;
 ALTER TABLE affiliate_commissions ADD COLUMN IF NOT EXISTS minimum bigint DEFAULT 0;
@@ -35,3 +36,13 @@ CREATE TABLE IF NOT EXISTS affiliate_terms(version uuid PRIMARY KEY DEFAULT gen_
 CREATE TABLE IF NOT EXISTS affiliate_acceptance(affiliate_id uuid REFERENCES affiliates(id), version uuid REFERENCES affiliate_terms(version),accepted_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(affiliate_id,version));
 ALTER TABLE affiliate_terms ENABLE ROW LEVEL SECURITY;
 ALTER TABLE affiliate_acceptance ENABLE ROW LEVEL SECURITY;
+ALTER TABLE studio_tier_models ADD COLUMN IF NOT EXISTS env_model text;
+ALTER TABLE studio_models ADD COLUMN IF NOT EXISTS probe_version text;
+ALTER TABLE studio_models ADD COLUMN IF NOT EXISTS monthly_limit bigint DEFAULT 0 NOT NULL;
+ALTER TABLE studio_model_calls ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE studio_model_calls ADD COLUMN IF NOT EXISTS latency_ms int;
+ALTER TABLE studio_model_calls ADD COLUMN IF NOT EXISTS reserved_cost bigint NOT NULL DEFAULT 0;
+ALTER TABLE studio_model_calls ADD COLUMN IF NOT EXISTS model_name text;
+UPDATE studio_model_calls c SET user_id=e.user_id FROM ai_agent_executions e WHERE c.user_id IS NULL AND c.execution_id=e.id;
+CREATE INDEX IF NOT EXISTS studio_usage_customer ON studio_model_calls(user_id,created_at);
+UPDATE studio_policy SET byok=false WHERE byok;

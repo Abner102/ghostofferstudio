@@ -57,7 +57,7 @@ export default function BusinessBrain({ subscriptions, start }) {
             </strong>{' '}
             runs
             <p className="text-xs text-slate-500">
-              {stats.input_tokens + stats.output_tokens} model tokens · {sub.execution_status}
+              {stats.input_tokens + stats.output_tokens} credits · {sub.execution_status}
             </p>
           </div>
         )}
@@ -95,8 +95,8 @@ export default function BusinessBrain({ subscriptions, start }) {
             >
               <h2 className="text-lg font-bold">My Business Brain</h2>
               <p className="text-sm text-slate-600">
-                Your agents share this profile and document library. Approved models may receive this profile and
-                relevant excerpts. Leave out passwords, API keys and sensitive personal details.
+                Your agents share this profile and document library. Third-party AI services may process this profile
+                and relevant excerpts. Leave out passwords, API keys and sensitive personal details.
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 {Object.entries(fields).map(([key, label]) => (
@@ -357,6 +357,7 @@ function Memory({ agent_id }) {
 
 export function Thread({ agent_id, initial, active }) {
   const toast = useToast();
+  const [search, filter] = useState('');
   const [threads, setThreads] = useState([]);
   const [cid, choose] = useState(initial);
   const [messages, set] = useState([]);
@@ -395,6 +396,18 @@ export function Thread({ agent_id, initial, active }) {
   return (
     <section className="card space-y-4 p-5">
       <h2 className="font-bold">My conversations</h2>
+      <p className="text-xs text-slate-500">
+        Powered by Ghost Intelligence · Your requests and permitted business context may be processed by third-party AI
+        services.
+      </p>
+      <input
+        type="search"
+        className="input"
+        aria-label="Filter conversations"
+        placeholder="Filter titles on this page"
+        value={search}
+        onChange={(e) => filter(e.target.value)}
+      />
       <select
         className="input"
         value={cid}
@@ -406,11 +419,13 @@ export function Thread({ agent_id, initial, active }) {
         }}
       >
         <option value="">Start a new conversation</option>
-        {threads.map((t) => (
-          <option value={t.id} key={t.id}>
-            {t.title}
-          </option>
-        ))}
+        {threads
+          .filter((t) => t.id === cid || t.title.toLowerCase().includes(search.toLowerCase()))
+          .map((t) => (
+            <option value={t.id} key={t.id}>
+              {t.title}
+            </option>
+          ))}
       </select>
       <Pager {...{ offset, page }} count={threads.length} />
       {cid && <p className="break-all text-xs text-slate-500">Conversation ID · {cid}</p>}
@@ -422,8 +437,45 @@ export function Thread({ agent_id, initial, active }) {
           </p>
           <p className="whitespace-pre-wrap rounded-xl bg-slate-100 p-3">{m.message}</p>
           <p className="whitespace-pre-wrap border-l-2 border-emerald-500 pl-3">
-            {m.reply || m.error_message || m.status}
+            {m.reply ||
+              m.error_message ||
+              (m.status === 'running' ? 'Ghost Intelligence is processing your request.' : m.status)}
           </p>
+          {m.reply && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                className="btn btn-outline btn-sm"
+                onClick={() =>
+                  navigator.clipboard
+                    .writeText(m.reply)
+                    .then(() => toast('Copied'))
+                    .catch(() => toast('Unable to copy', 'error'))
+                }
+              >
+                Copy
+              </button>
+              <button
+                className="btn btn-outline btn-sm"
+                onClick={() => {
+                  const url = URL.createObjectURL(new Blob([m.reply], { type: 'text/plain' }));
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = 'Ghost-report.txt';
+                  a.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                }}
+              >
+                Download
+              </button>
+              <button
+                className="btn btn-outline btn-sm"
+                disabled={!!pending || !active}
+                onClick={() => compose(m.message)}
+              >
+                Reuse request
+              </button>
+            </div>
+          )}
         </article>
       ))}
       {pending && (
@@ -477,6 +529,20 @@ export function Thread({ agent_id, initial, active }) {
           <button className="btn btn-green" disabled={sending || !!pending || !task.trim()}>
             <Send size={16} /> Send request
           </button>
+          {(window.SpeechRecognition || window.webkitSpeechRecognition) && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline ml-2"
+              onClick={() => {
+                const speech = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+                speech.onresult = (e) => compose((v) => (v + ' ' + e.results[0][0].transcript).trim().slice(0, 12000));
+                speech.onerror = () => toast('Voice input unavailable', 'error');
+                speech.start();
+              }}
+            >
+              Dictate
+            </button>
+          )}
         </form>
       ) : (
         <p>Activate this agent under My AI Agents to send a request.</p>

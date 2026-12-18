@@ -63,10 +63,10 @@ const labels = {
   price: 'Price per term in minor units',
   kind: 'Service',
   days: 'Days per term',
-  tokens: 'Tokens per term',
-  agent_limit: 'Included agent slots',
+  tokens: 'Credits per monthly term or top-up',
+  agent_limit: 'Maximum active agents before paid add-ons',
   plugin_limit: 'Connected accounts',
-  request_limit: 'MCP requests per term',
+  request_limit: 'Requests per term',
   execution_limit: 'Executions per term',
   rpm: 'Requests per minute',
   premium: 'Premium model access',
@@ -88,6 +88,14 @@ const labels = {
   support: 'Support level',
   features: 'Features shown to customers',
   currency: 'Billing currency',
+  specialty: 'Agent category',
+  categories: 'Allowed categories, comma separated (blank allows all)',
+  concurrent: 'Simultaneous tasks',
+  collaborations: 'Team projects per term',
+  team_size: 'Agents per project',
+  collaboration: 'Allow collaboration',
+  automations: 'Allow task schedules',
+  intelligence: 'Intelligence tier',
 };
 const format = (amount, currency) =>
   new Intl.NumberFormat(undefined, { style: 'currency', currency: currency || 'NGN' }).format(Number(amount) / 100);
@@ -126,7 +134,7 @@ function Fields({ form, change, keys, choices = {}, locked = [], names = {} }) {
               <input
                 type={typeof v === 'number' ? 'number' : k === 'until' ? 'date' : 'text'}
                 min={0}
-                required={k !== 'until'}
+                required={!['until', 'categories'].includes(k)}
                 {...attr}
               />
             )}
@@ -154,7 +162,26 @@ function Checks({ list, values, set }) {
   );
 }
 function Plan({ data, initial, act, busy }) {
-  const [form, set] = useState({ ...initial, options: { ...options, ...initial.options } });
+  const [form, set] = useState({
+    ...initial,
+    options: {
+      ...options,
+      concurrent: Math.min(initial.agent_limit || 2, 3),
+      collaborations: 50,
+      team_size: 4,
+      collaboration: true,
+      automations: true,
+      categories: '',
+      intelligence: ['basic', 'pro', 'premium'].includes(initial.code)
+        ? initial.code
+        : initial.premium
+          ? 'premium'
+          : initial.code === 'professional'
+            ? 'pro'
+            : 'basic',
+      ...initial.options,
+    },
+  });
   const service = form.kind !== 'topup';
   return (
     <form
@@ -183,7 +210,6 @@ function Plan({ data, initial, act, busy }) {
                 'execution_limit',
                 'request_limit',
                 'rpm',
-                'premium',
 
                 'storage_cost',
                 'tool_cost',
@@ -204,9 +230,24 @@ function Plan({ data, initial, act, busy }) {
           'until',
           'features',
           ...(service ? ['annual', 'upgrade', 'downgrade', 'storage', 'support'] : []),
-          ...(form.kind === 'workspace' ? ['include_mcp', 'priority', 'trial', 'grace'] : []),
+          ...(form.kind === 'workspace'
+            ? [
+                'intelligence',
+                'categories',
+                'concurrent',
+                'collaboration',
+                'collaborations',
+                'team_size',
+                'automations',
+                'include_mcp',
+                'priority',
+                'trial',
+                'grace',
+              ]
+            : []),
         ]}
-        choices={{ currency: ['NGN', 'USD', 'GHS', 'KES', 'ZAR'] }}
+        locked={['basic', 'pro', 'premium'].includes(form.code) ? ['intelligence'] : []}
+        choices={{ intelligence: ['basic', 'pro', 'premium'], currency: ['NGN', 'USD', 'GHS', 'KES', 'ZAR'] }}
       />
       {form.kind === 'workspace' && (
         <>
@@ -250,9 +291,8 @@ function Model({ data, initial, act, busy }) {
       }}
     >
       <p className="text-sm">
-        Use AI Model Management to assign a model to Basic, Pro or Premium. Enter the exact model ID. For Qwen,
-        DeepSeek, Llama or Mistral select your configured Ollama or compatible server. The lowest priority number runs
-        first. Provider credentials stay on the server.
+        {m.code} · {m.provider}. Enter an ID in the assigned family. Set monthly spend in micro USD, with zero for
+        unlimited. Test after saving.
       </p>
       <Fields
         form={m}
@@ -263,8 +303,7 @@ function Model({ data, initial, act, busy }) {
           input_cost: 'Input cost per million tokens (micro USD)',
           output_cost: 'Output cost per million tokens (micro USD)',
         }}
-        choices={{ provider: [...new Set([m.provider, ...data.providers])] }}
-        keys={['label', 'provider', 'model', 'priority', 'input_cost', 'output_cost', 'rpm', 'enabled', 'premium']}
+        keys={['label', 'model', 'input_cost', 'output_cost', 'rpm', 'monthly_limit', 'enabled']}
       />
       <button className={primary} disabled={busy}>
         Save model
@@ -309,13 +348,7 @@ function Agent({ data, initial, act, busy }) {
           sales_mode: 'Purchase availability',
           addon_price: 'One-time add-on price in ' + a.currency + ' minor units',
         }}
-        keys={['sales_mode', 'addon_price', 'use_cases', 'instructions_public']}
-      />
-      <p>Approved models</p>
-      <Checks
-        list={data.models.map((m) => [m.id, m.label])}
-        values={a.studio_models}
-        set={(studio_models) => set({ ...a, studio_models })}
+        keys={['specialty', 'sales_mode', 'addon_price', 'use_cases', 'instructions_public']}
       />
       <p>Supported integrations</p>
       <Checks
@@ -482,7 +515,10 @@ export default function AdminStudio() {
     lock(true);
     try {
       const r = await api(endpoint + '/' + path, { method: 'POST', body });
-      toast(r.status || 'Saved');
+      toast(
+        r.healthy === false ? 'Connection or tool test failed' : r.healthy ? 'Tool check passed' : r.status || 'Saved',
+        r.healthy === false ? 'error' : 'success',
+      );
       await load();
       if (path === 'plan') choose(body.code);
       if (path === 'model') choose(r.id);
@@ -506,17 +542,7 @@ export default function AdminStudio() {
       ))}
     </select>
   );
-  const model = data.models.find((m) => m.id === key) || {
-    provider: data.providers[0] || 'ollama',
-    label: '',
-    model: '',
-    input_cost: 0,
-    output_cost: 0,
-    priority: 10,
-    rpm: 30,
-    premium: false,
-    enabled: false,
-  };
+  const model = data.models.find((m) => m.id === key) || data.models[0];
   const agent = data.agents.find((a) => a.id === key),
     t = data.metrics.totals;
   return (
@@ -571,17 +597,14 @@ export default function AdminStudio() {
       )}
       {tab === 'models' && (
         <>
-          {pick(data.models, 'Add model')}
-          <Model key={key} initial={model} {...props} />
-          <label className="block">
-            <input
-              type="checkbox"
-              disabled={busy}
-              checked={data.policy.byok}
-              onChange={(e) => act('policy', { ...data.policy, byok: e.target.checked })}
-            />{' '}
-            Allow customer API keys
-          </label>
+          <select className="input" value={model?.id || ''} onChange={(e) => choose(e.target.value)}>
+            {data.models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.code} · {m.label}
+              </option>
+            ))}
+          </select>
+          {model && <Model key={model.id} initial={model} {...props} />}
         </>
       )}
       {['market', 'addons'].includes(tab) && (

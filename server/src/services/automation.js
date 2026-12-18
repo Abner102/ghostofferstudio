@@ -1,3 +1,5 @@
+import { sendEmail } from './email.js';
+import { limits } from './workforce.js';
 import { query, withTransaction } from '../db/pool.js';
 import { enqueueAgentExecution } from './agent-engine.js';
 import { passFor } from './studio-billing.js';
@@ -15,7 +17,8 @@ export async function dispatchScheduledTasks() {
       await c.query('SAVEPOINT enqueue');
       let job;
       try {
-        if (!(await passFor(w.user_id, 'workspace', c, true))) throw Error('expired');
+        await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [w.user_id]);
+        if (!limits((await passFor(w.user_id, 'workspace', c, true))?.plan).automations) throw Error('expired');
         job = await enqueueAgentExecution(
           {
             userId: w.user_id,
@@ -41,8 +44,8 @@ export async function dispatchScheduledTasks() {
       );
       await c.query(
         `UPDATE workflows SET enabled=$2,status=CASE WHEN $2 THEN 'active' ELSE 'completed' END,last_run_at=now(),total_runs=total_runs+1,
- next_run_at=CASE WHEN $2 THEN next_run_at+interval '1 day'*(floor(extract(epoch FROM now()-next_run_at)/86400)+1) END,last_error=NULL WHERE id=$1`,
-        [w.id, w.trigger_type === 'daily'],
+ next_run_at=CASE WHEN $2 THEN next_run_at+interval '1 day'*$3::int*(floor(extract(epoch FROM now()-next_run_at)/(86400*$3::int))+1) END,last_error=NULL WHERE id=$1`,
+        [w.id, ['daily', 'weekly'].includes(w.trigger_type), w.trigger_type === 'weekly' ? 7 : 1],
       );
       return true;
     });
@@ -52,5 +55,24 @@ export async function dispatchScheduledTasks() {
   await query(
     `UPDATE workflow_executions w SET status=e.status,completed_at=e.finished_at FROM ai_agent_executions e WHERE w.agent_execution_id=e.id AND w.completed_at IS NULL AND e.status<>w.status`,
   );
+  const { rows: reports } = await query(`UPDATE workflow_executions h SET output_data='{"email":"sending"}'
+    FROM workflows w,ai_agent_executions e,users u WHERE w.id=h.workflow_id AND h.agent_execution_id=e.id
+    AND w.user_id=h.user_id AND e.user_id=h.user_id AND u.id=h.user_id AND u.is_active
+    AND w.trigger_config->>'email'='true' AND w.status<>'paused' AND e.status='succeeded'
+    AND h.output_data->>'email' IS NULL AND ai_access_basis(e.subscription_id) IS NOT NULL
+    RETURNING h.id,h.user_id,u.email,e.result_data->>'text' AS body`);
+  for (const report of reports) {
+    let status = 'failed';
+    try {
+      status = await sendEmail({
+        to: report.email,
+        userId: report.user_id,
+        text: report.body,
+        subject: 'Your scheduled Ghost Intelligence briefing',
+        idempotencyKey: 'briefing-' + report.id,
+      });
+    } catch {}
+    await query('UPDATE workflow_executions SET output_data=$2 WHERE id=$1', [report.id, { email: status }]);
+  }
   return sent;
 }

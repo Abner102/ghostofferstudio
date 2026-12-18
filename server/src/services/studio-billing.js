@@ -17,7 +17,7 @@ export async function passFor(user, kind, client = db, lock = false) {
 export async function balance(user, client = db) {
   return (
     await client.query(
-      'SELECT coalesce(sum(amount),0)::bigint AS n FROM studio_ledger WHERE user_id=$1 AND valid_from<=now()',
+      `SELECT coalesce(sum(amount),0)::bigint AS n FROM studio_ledger l WHERE user_id=$1 AND valid_from<=now()`,
       [user],
     )
   ).rows[0].n;
@@ -189,10 +189,13 @@ export async function reverseStudio(reference, status) {
     if (!bill) return;
     await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [bill.user_id]);
     await c.query('UPDATE studio_passes SET stopped_at=now() WHERE reference=$1', [reference]);
-    await c.query(`UPDATE affiliate_commissions SET status=CASE WHEN paid_at IS NULL THEN 'reversed' ELSE 'recovery_required' END WHERE reference=$1`,[reference]);
+    await c.query(
+      `UPDATE affiliate_commissions SET status=CASE WHEN paid_at IS NULL THEN 'reversed' ELSE 'recovery_required' END WHERE reference=$1`,
+      [reference],
+    );
     await c.query(
       `INSERT INTO studio_ledger(entry,user_id,amount,valid_from,reason)
-      SELECT 'reverse:'||entry,user_id,-amount,valid_from,$2 FROM studio_ledger WHERE entry=$1 ON CONFLICT DO NOTHING`,
+      SELECT 'reverse:'||entry,user_id,-amount,valid_from,$2 FROM studio_ledger WHERE entry=$1 OR (valid_from<=now() AND entry LIKE ($1||':month:%')) ON CONFLICT DO NOTHING`,
       [reference, status],
     );
   });
@@ -267,19 +270,31 @@ export async function verifyStudio(reference, user) {
       VALUES($1,$2,$3,$4,coalesce($5::timestamptz,now()))`,
         [reference, owner, plan.tokens, plan.kind, starts],
       );
+    if (plan.kind === 'workspace' && plan.period === 'annual') {
+      await client.query(
+        `INSERT INTO studio_ledger(entry,user_id,amount,reason,valid_from)
+       SELECT $1||':month:'||n,user_id,$2,'monthly allowance',starts+n*interval '1 month'
+       FROM studio_passes CROSS JOIN generate_series(1,11) n WHERE reference=$1
+       ON CONFLICT DO NOTHING`,
+        [reference, plan.tokens],
+      );
+    }
     await client.query("UPDATE studio_invoices SET status='paid',paid_at=now(),transaction_id=$2 WHERE reference=$1", [
       reference,
       String(tx.id),
     ]);
-    if(plan.kind==='workspace'){
-      await client.query(`INSERT INTO affiliate_commissions(affiliate_id,referral_id,user_id,eligible_product_type,plan_code,reference,purchase_amount,commission_rate,commission_amount,currency,eligible_at,minimum)
+    if (plan.kind === 'workspace') {
+      await client.query(
+        `INSERT INTO affiliate_commissions(affiliate_id,referral_id,user_id,eligible_product_type,plan_code,reference,purchase_amount,commission_rate,commission_amount,currency,eligible_at,minimum)
       SELECT a.id,r.id,$1,'workspace',$2,$3,$4::bigint,f.rate/100.0,floor($4::bigint::numeric*f.rate/10000),$5,now()+f.hold_days*interval '1 day',f.minimum
       FROM affiliate_referrals r JOIN affiliates a ON a.id=r.affiliate_id JOIN users u ON u.id=a.user_id
       JOIN affiliate_rules f ON f.code=$2 JOIN affiliate_acceptance ac ON ac.affiliate_id=a.id AND ac.version=(SELECT version FROM affiliate_terms ORDER BY created_at DESC LIMIT 1)
       WHERE r.referred_user_id=$1 AND a.user_id<>$1 AND u.is_active AND a.status='approved' AND a.verified_at IS NOT NULL
       AND f.rate>0 AND floor($4::bigint::numeric*f.rate/10000)>0
       AND (f.recurring OR NOT EXISTS(SELECT FROM studio_invoices i WHERE i.user_id=$1 AND i.status='paid' AND i.reference<>$3 AND i.plan->>'code'=$2))
-      ON CONFLICT(reference) DO NOTHING`,[owner,plan.code,reference,bill.amount,tx.currency]);
+      ON CONFLICT(reference) DO NOTHING`,
+        [owner, plan.code, reference, bill.amount, tx.currency],
+      );
     }
     return { paid: true, status: 'paid' };
   });
@@ -314,6 +329,16 @@ export async function countExecution(client, user, agent, kind) {
   if (!pass) throw forbidden('An active ' + kind + ' subscription is required.');
   if (kind === 'mcp' && !(await mcpAgents(user, pass, client)).some((a) => a.agent_id === agent))
     throw forbidden('Agent unavailable on this MCP plan.');
+  if (kind === 'workspace') {
+    const { rowCount } = await client.query(
+      `UPDATE studio_passes SET requests=requests+1,
+      recent=CASE WHEN window_start<=now()-interval '1 minute' THEN 1 ELSE recent+1 END,
+      window_start=CASE WHEN window_start<=now()-interval '1 minute' THEN now() ELSE window_start END
+      WHERE id=$1 AND requests<$2 AND (window_start<=now()-interval '1 minute' OR recent<$3)`,
+      [pass.id, pass.plan.request_limit, pass.plan.rpm],
+    );
+    if (!rowCount) throw forbidden('Workspace request limit reached.');
+  }
   const column = kind === 'mcp' && pass.kind === 'workspace' ? 'remote_executions' : 'executions';
   const { rowCount } = await client.query(
     `UPDATE studio_passes SET ${column}=${column}+1 WHERE id=$1 AND ${column}<$2`,
@@ -322,14 +347,17 @@ export async function countExecution(client, user, agent, kind) {
   if (!rowCount) throw forbidden('Execution allowance exhausted for this term.');
   return pass;
 }
-export async function reserve(job, amount) {
+export async function reserve(job, amount, turn = 0) {
   return withTransaction(async (client) => {
     await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [job.user_id]);
     const {
       rows: [task],
     } = await client.query(
-      "SELECT pass_id FROM ai_agent_executions WHERE id=$1 AND status='running' AND attempts=$2 FOR UPDATE",
-      [job.id, job.attempts],
+      `SELECT e.pass_id FROM ai_agent_executions e JOIN ai_agent_subscriptions s ON s.id=e.subscription_id
+       JOIN users u ON u.id=e.user_id WHERE e.id=$1 AND e.status='running' AND e.attempts=$2 AND e.user_id=$3 AND e.pass_id=$4
+       AND e.source='website' AND u.is_active AND ai_access_basis(s.id) IS NOT NULL AND s.execution_status='active'
+       AND (NOT $5 OR s.share_brain) FOR UPDATE OF e`,
+      [job.id, job.attempts, job.user_id, job.pass_id, !!job.request_data.useBrain],
     );
     if (!task) throw conflict('Job no longer running.');
     if (
@@ -342,33 +370,29 @@ export async function reserve(job, amount) {
       ).rowCount
     )
       throw forbidden('Workspace term ended.');
-    if (!task.pass_id) {
-      const pass = await countExecution(client, job.user_id, job.agent_id, 'workspace');
-      await client.query('UPDATE ai_agent_executions SET pass_id=$2 WHERE id=$1', [job.id, pass.id]);
-    }
     if ((await balance(job.user_id, client)) < amount)
       throw Object.assign(forbidden(), {
         publicMessage: 'Insufficient Workspace tokens. Top up or shorten this request.',
       });
     await client.query(
       "INSERT INTO studio_ledger(entry,user_id,amount,execution_id,reason) VALUES($1,$2,$3,$4,'hold')",
-      ['hold:' + job.id, job.user_id, -amount, job.id],
+      ['hold:' + job.id + (turn ? ':tool' : ''), job.user_id, -amount, job.id],
     );
   });
 }
-export async function settle(job, used) {
+export async function settle(job, used, turn = 0) {
   // Each hold has exactly one matching adjustment, even after a retry or cancellation.
   await query(
     `INSERT INTO studio_ledger(entry,user_id,amount,execution_id,reason)
     SELECT $1,user_id, -amount-least(-amount,$2::bigint),execution_id,'settlement' FROM studio_ledger WHERE entry=$3
     ON CONFLICT DO NOTHING`,
-    ['settle:' + job.id, used, 'hold:' + job.id],
+    ['settle:' + job.id + (turn ? ':tool' : ''), used, 'hold:' + job.id + (turn ? ':tool' : '')],
   );
 }
 export async function recoverHolds() {
   await query(`INSERT INTO studio_ledger(entry,user_id,amount,execution_id,reason)
-    SELECT 'settle:'||l.execution_id,l.user_id,-l.amount,l.execution_id,'released' FROM studio_ledger l
+    SELECT 'settle:'||substring(l.entry from 6),l.user_id,-l.amount,l.execution_id,'released' FROM studio_ledger l
     JOIN ai_agent_executions e ON e.id=l.execution_id WHERE l.reason='hold' AND e.status IN ('cancelled','failed','queued')
-    AND l.created_at<now()-interval '4 minutes' AND NOT EXISTS (SELECT FROM studio_ledger x WHERE x.entry='settle:'||l.execution_id)
+    AND l.created_at<now()-interval '4 minutes' AND NOT EXISTS (SELECT FROM studio_ledger x WHERE x.entry='settle:'||substring(l.entry from 6))
     ON CONFLICT DO NOTHING`);
 }

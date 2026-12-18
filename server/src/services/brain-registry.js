@@ -1,3 +1,4 @@
+import { extract } from './business-brain.js';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -44,6 +45,7 @@ function classify(path, body) {
     throw badRequest('Unsupported agent file type.');
   utf8(body);
   if (ext === 'json') jsonFile(body);
+  if (/^reference\//.test(path)) return 'knowledge';
   if (path === 'agent.json') return 'manifest';
   if (path === 'instructions.md') return 'instructions';
   if (path.startsWith('workflows/') && ext === 'json') {
@@ -128,18 +130,66 @@ function definition(files) {
   const prompt = files.find((f) => f.path === 'instructions.md');
   if (!config || !prompt) throw badRequest('Each agent needs agent.json and instructions.md.');
   const data = parse(manifest, jsonFile(config.body));
-  return { ...data, system_prompt: parse(z.string().trim().min(1).max(30000), utf8(prompt.body)) };
+  const settings = { ...data.execution_config };
+  for (const key of [
+    'role',
+    'purpose',
+    'personality',
+    'responsibilities',
+    'restrictions',
+    'approval_requirements',
+    'output_formats',
+    'memory_rules',
+    'onboarding_questions',
+    'required_integrations',
+  ]) {
+    if (data[key] !== undefined) settings[key] = data[key];
+  }
+  if (Buffer.byteLength(JSON.stringify(settings)) > 30000) throw badRequest('Reduce blueprint settings to 30 KB.');
+  return {
+    ...data,
+    execution_config: settings,
+    system_prompt: parse(z.string().trim().min(1).max(30000), utf8(prompt.body)),
+  };
 }
 
 export async function ingest(input, author) {
   let files = input.map((f) => ({ path: f.path, body: decode(f.data) }));
   if (files.length === 1 && /\.zip$/i.test(files[0].path)) files = await unpack(files[0].body);
   checkFiles(files);
+  // Normalize common layouts once. Preserve original binary attachments for admin review.
+  for (const file of files) {
+    file.path = file.path
+      .replace(/(^|\/)(?:manifest|blueprint|agent)\.json$/i, '$1agent.json')
+      .replace(/(^|\/)(?:instructions|system[-_]prompt|agent)\.(?:txt|md)$/i, '$1instructions.md')
+      .replace(
+        /(^|\/)(knowledge|workflows|skills|templates|tools)\//gi,
+        (_, sep, dir) => sep + dir.toLowerCase() + '/',
+      );
+  }
+  checkFiles(files);
   const roots = files.filter((f) => /(^|\/)agent\.json$/.test(f.path)).map((f) => f.path.slice(0, -10));
   if (!roots.length || roots.some((r) => roots.some((other) => r !== other && r.startsWith(other))))
     throw badRequest('Supply separate agent folders with one agent.json per folder.');
   if (files.some((f) => !roots.some((r) => f.path.startsWith(r))))
     throw badRequest('Place every file inside an agent folder.');
+  for (const root of roots) {
+    const attached = files.filter((f) => f.path.startsWith(root) && /\.(docx|pdf|xlsx)$/i.test(f.path));
+    if (attached.length > 8) throw badRequest('Use at most eight binary references per blueprint.');
+    for (const file of attached) {
+      const path = root + 'reference/' + file.path.slice(root.length) + '.txt';
+      const existing = files.find((f) => f.path === path);
+      let body;
+      try {
+        body = Buffer.from(await extract({ name: file.path, body: file.body }));
+      } catch {
+        throw badRequest('Could not read ' + file.path);
+      }
+      if (existing) existing.body = body;
+      else files.push({ path, body });
+    }
+  }
+  checkFiles(files);
   return withTransaction(async (client) => {
     const results = [];
     for (const root of roots.sort()) {

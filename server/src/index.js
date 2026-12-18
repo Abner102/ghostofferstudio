@@ -1,3 +1,4 @@
+import {verifyNativeSetup} from './services/ai-provider.js';
 import { config } from './config.js';
 import { createApp } from './app.js';
 import { migrate } from './db/migrate.js';
@@ -47,6 +48,7 @@ async function main() {
   const server = app.listen(config.port, () => {
     console.log(`[api] Ghost Offers Studio API listening on port ${config.port}`);
   });
+  verifyNativeSetup().catch(()=>console.warn('[studio] Native tool verification failed.'));
   startScheduler();
   startAgentWorker();
   reportEmailSetup();

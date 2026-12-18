@@ -1,5 +1,5 @@
 import { query } from '../db/pool.js';
-import { invokeStudioModel } from './ai-provider.js';
+import { invokeStudioModel,nativeModels } from './ai-provider.js';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 
@@ -118,7 +118,7 @@ export async function analyze(force = false) {
   if (policy.advisor) {
     const {
       rows: [model],
-    } = await query('SELECT * FROM studio_models WHERE id=$1 AND enabled', [policy.advisor]);
+    } = await query(nativeModels+' AND m.id=$1 AND m.enabled', [policy.advisor]);
     if (model)
       try {
         const out = await invokeStudioModel(

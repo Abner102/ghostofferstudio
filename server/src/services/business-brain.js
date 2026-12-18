@@ -21,12 +21,12 @@ export async function brain(userId) {
   return rows[0] || { profile: {}, memory_enabled: true, allow_support: false };
 }
 
-export async function queueDocument(userId, { name, data }) {
+export async function queueDocument(userId, { name, data },transaction=withTransaction) {
   validatePath(name);
   const body = decode(data);
   if (!body.length || name.includes('/') || !/\.(txt|md|csv|json|pdf|docx|xlsx)$/i.test(name))
     throw badRequest('Choose TXT, Markdown, CSV, JSON, PDF, DOCX or XLSX.');
-  return withTransaction(async (client) => {
+  return transaction(async (client) => {
     await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [userId]);
     const {
       rows: [stats],
@@ -47,7 +47,7 @@ export async function queueDocument(userId, { name, data }) {
   });
 }
 
-function extract(document) {
+export function extract(document) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./brain-extract.js', import.meta.url), {
       workerData: document,

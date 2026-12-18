@@ -1,3 +1,6 @@
+import { startProject, decideProject } from '../services/projects.js';
+import { workforce } from '../services/workforce.js';
+import { brand, tierFor } from '../services/intelligence.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTransaction } from '../db/pool.js';
@@ -6,7 +9,8 @@ import { audit } from '../services/audit.js';
 import {
   workspaceModel,
   AI_PROVIDERS,
-  invokeStudioModel,
+  nativeModels,
+  testModel,
   modelCredentials,
   enabledProviders,
 } from '../services/ai-provider.js';
@@ -46,7 +50,10 @@ function post(router, path, schema, fn) {
     path,
     ah(async (req, res) => {
       const result = await fn(parse(schema, req.body), req.user, req);
-      await audit(req, 'studio.' + path.slice(1), 'studio', null, { operation: path });
+      await audit(req, 'studio.' + path.slice(1), 'studio', path === '/decision' ? req.body.id : null, {
+        operation: path,
+        ...(path === '/decision' ? { action: req.body.action } : {}),
+      });
       res.json(result || { ok: true });
     }),
   );
@@ -58,11 +65,15 @@ studio.get(
     const info = await storefront(user);
     const remote = await passFor(user, 'mcp');
     const enabled = await enabledProviders();
-    const assigned = await workspaceModel(info.passes.find((p) => p.active && p.kind === 'workspace'));
-    const premium = info.passes.some((p) => p.active && p.kind === 'workspace' && p.plan.premium);
-    const models = await rows('SELECT * FROM studio_models WHERE enabled ORDER BY priority,label');
+    const active = await passFor(user, 'workspace');
+    const assigned = await workspaceModel(active);
+    function publicPlan({ request_cost, storage_cost, tool_cost, backend_model, premium, options = {}, ...plan }) {
+      const { intelligence, ...visible } = options;
+      return { ...plan, options: visible, intelligence: brand(tierFor({ ...plan, options, premium })) };
+    }
+    const defaults = (await rows('SELECT profile FROM ai_brains WHERE user_id=$1', [user]))[0]?.profile || {};
     const agents = await rows(
-      `SELECT s.agent_id,s.chosen_model,s.interview,s.execution_status,s.share_brain,s.mcp_enabled,a.name,a.studio_models,a.integrations,a.use_cases,a.instructions_public
+      `SELECT s.agent_id,s.interview,s.execution_status,s.share_brain,s.mcp_enabled,a.name,a.integrations,a.use_cases,a.instructions_public
     FROM ai_agent_subscriptions s JOIN ai_agents a ON s.agent_id=a.id WHERE s.user_id=$1 AND ai_access_basis(s.id) IS NOT NULL ORDER BY s.created_at,s.id`,
       [user],
     );
@@ -76,23 +87,27 @@ studio.get(
       [user],
     );
     const usage = await rows(
-      `SELECT source,model,provider,agent_id,count(*) AS runs,sum(input_tokens) AS input,sum(output_tokens) AS output FROM ai_agent_executions
-    WHERE user_id=$1 AND status='succeeded' GROUP BY 1,2,3,4`,
+      `SELECT source,agent_id,count(*) AS runs,sum(input_tokens) AS input,sum(output_tokens) AS output FROM ai_agent_executions
+    WHERE user_id=$1 AND status='succeeded' GROUP BY 1,2`,
       [user],
     );
     const ledger = await rows(
-      'SELECT amount,reason,valid_from FROM studio_ledger WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50',
+      'SELECT amount,reason,valid_from FROM studio_ledger WHERE user_id=$1 AND valid_from<=now() ORDER BY created_at DESC LIMIT 50',
       [user],
     );
     res.json({
       ...info,
+      projects: await rows(
+        'SELECT id,objective,state,plan,step,results,issue,email_status,created_at FROM studio_projects WHERE user_id=$1 ORDER BY created_at DESC LIMIT 20',
+        [user],
+      ),
+      workforce: await workforce(user, active),
+      plans: info.plans.map(publicPlan),
+      passes: info.passes.map((p) => ({ ...p, plan: publicPlan(p.plan) })),
       authorizedAgents: remote ? (await mcpAgents(user, remote)).map((a) => a.agent_id) : [],
       assigned: assigned
         ? {
-            id: assigned.id,
-            label: assigned.label,
-            provider: assigned.provider,
-            model: assigned.model,
+            label: brand(assigned.code),
             ready: !!(assigned.enabled && enabled.includes(assigned.provider) && modelCredentials(assigned)),
           }
         : null,
@@ -100,16 +115,21 @@ studio.get(
         'SELECT body,reply,status FROM studio_requests WHERE user_id=$1 ORDER BY created_at DESC LIMIT 30',
         [user],
       ),
-      agents,
+      agents: agents.map((a) => ({
+        ...a,
+        interview: a.share_brain
+          ? {
+              company: defaults.company || '',
+              products: defaults.products || '',
+              audience: defaults.audience || '',
+              ...a.interview,
+            }
+          : a.interview,
+      })),
       accounts,
       invoices,
       usage,
       ledger,
-      models: assigned
-        ? []
-        : models
-            .filter((m) => enabled.includes(m.provider) && modelCredentials(m) && (!m.premium || premium))
-            .map(({ id, label, provider }) => ({ id, label, provider })),
       plugins: (await catalog()).map(({ name, provider, operation, hint, configured, enabled }) => ({
         name,
         provider,
@@ -132,6 +152,15 @@ post(
     trial: z.boolean().default(false),
   }),
   (d, u) => checkout(u, d.code, d.oauth, d),
+);
+post(
+  studio,
+  '/project',
+  z.object({ objective: z.string().trim().min(5).max(5000), lead: id, specialists: z.array(id).max(9).default([]) }),
+  (d, u) => startProject(u.id, d),
+);
+post(studio, '/decision', z.object({ id, action: z.enum(['approve', 'reject', 'cancel', 'email']) }), (d, u) =>
+  decideProject(u, d),
 );
 post(studio, '/select', z.object({ id, agents: z.array(id).min(1).max(1000) }), (d, u) =>
   addSelection(u.id, d.id, d.agents),
@@ -167,23 +196,12 @@ post(
   '/settings',
   z.object({
     agent_id: id,
-    chosen_model: id.nullable(),
+    chosen_model: z.null().default(null),
     share_brain: z.boolean(),
     mcp_enabled: z.boolean(),
     interview: z.record(z.string().max(100), z.string().max(2000)).refine((v) => Object.keys(v).length < 25),
   }),
   async (d, u) => {
-    const pass = await passFor(u.id, 'workspace');
-    if (
-      d.chosen_model &&
-      !(
-        await rows(
-          `SELECT m.id FROM studio_models m JOIN ai_agents a ON m.id=ANY(a.studio_models) WHERE a.id=$1 AND m.id=$2 AND m.enabled AND (NOT m.premium OR $3)`,
-          [d.agent_id, d.chosen_model, !!pass?.plan.premium],
-        )
-      ).length
-    )
-      throw forbidden('Choose a model on your plan.');
     await withTransaction(async (c) => {
       const result = await c.query(
         `UPDATE ai_agent_subscriptions SET chosen_model=$3,share_brain=$4,mcp_enabled=$5,interview=$6
@@ -213,7 +231,7 @@ post(studio, '/disconnect', z.object({ id }), async (d, u) => {
 adminStudio.get(
   '/',
   ah(async (_req, res) => {
-    const models = await rows('SELECT * FROM studio_models ORDER BY priority,label');
+    const models = await rows(nativeModels + ' ORDER BY m.priority,m.label');
     res.json({
       plans: await rows(
         'SELECT p.*,ARRAY(SELECT agent_id FROM studio_plan_agents WHERE code=p.code) AS agents FROM studio_plans p ORDER BY kind,price',
@@ -223,7 +241,7 @@ adminStudio.get(
       policy: await one('SELECT * FROM studio_policy'),
       plugins: await catalog(),
       agents: await rows(
-        'SELECT id,name,status,currency,price_minor,sales_mode,addon_price,studio_models,integrations,use_cases,instructions_public FROM ai_agents ORDER BY name',
+        'SELECT id,name,specialty,status,currency,price_minor,sales_mode,addon_price,studio_models,integrations,use_cases,instructions_public FROM ai_agents ORDER BY name',
       ),
       metrics: await metrics(),
       ideas: await rows('SELECT * FROM studio_ideas ORDER BY created_at DESC LIMIT 100'),
@@ -245,6 +263,13 @@ const plan = z.object({
   archived: z.boolean().default(false),
   options: z
     .object({
+      concurrent: positive.max(100).optional(),
+      team_size: positive.min(2).max(10).optional(),
+      collaboration: z.boolean().optional(),
+      collaborations: count.optional(),
+      categories: z.string().max(500).optional(),
+      automations: z.boolean().optional(),
+      intelligence: z.enum(['basic', 'pro', 'premium']).optional(),
       currency: z.enum(['NGN', 'USD', 'GHS', 'KES', 'ZAR']).default('NGN'),
       annual: count.default(0),
       tax: count.max(10000).default(0),
@@ -279,6 +304,10 @@ const plan = z.object({
 });
 post(adminStudio, '/plan', plan, async (d) => {
   d.backend_model = false;
+  if (d.kind === 'workspace') {
+    d.options.intelligence = tierFor(d);
+    d.premium = d.options.intelligence === 'premium';
+  }
   if (d.enabled && !d.price) throw badRequest('Set a price before enabling sales.');
   if (d.kind !== 'mcp' && !d.tokens) throw badRequest('Enter a token allocation.');
   if (d.kind === 'mcp') d.tokens = 0;
@@ -310,7 +339,8 @@ post(adminStudio, '/refund', z.object({ reference: z.string().max(100) }), (d) =
 post(adminStudio, '/stop', z.object({ id }), async (d) => {
   await one('UPDATE studio_passes SET stopped_at=now() WHERE id=$1 AND stopped_at IS NULL RETURNING id', [d.id]);
 });
-post(adminStudio, '/policy', z.object({ byok: z.boolean(), advisor: id.nullable() }), async (d) => {
+post(adminStudio, '/policy', z.object({ byok: z.literal(false).default(false), advisor: id.nullable() }), async (d) => {
+  if (d.advisor) await one(nativeModels + ' AND m.id=$1', [d.advisor]);
   await query('UPDATE studio_policy SET byok=$1,advisor=$2', [d.byok, d.advisor]);
 });
 post(adminStudio, '/plugin', z.object({ provider, enabled: z.boolean(), cost: count }), async (d) => {
@@ -320,7 +350,8 @@ post(
   adminStudio,
   '/model',
   z.object({
-    id: id.optional(),
+    id,
+    monthly_limit: count.default(0),
     label: name,
     provider: z.enum(Object.keys(AI_PROVIDERS)),
     model: z.string().trim().min(1).max(200),
@@ -331,79 +362,34 @@ post(
     premium: z.boolean(),
     enabled: z.boolean(),
   }),
-  async (d) => {
-    if (
-      d.id &&
-      (
-        await rows('SELECT 1 FROM studio_tier_models WHERE model_id=$1 AND NOT tier_model_valid(code,$2,$3)', [
-          d.id,
-          d.provider,
-          d.model,
-        ])
-      ).length
-    )
-      throw badRequest('Keep the assigned provider and model family.');
-    if (d.enabled && !modelCredentials(d))
-      throw badRequest('Configure provider credentials or the server endpoint first.');
-    const args = [d.label, d.provider, d.model, d.priority, d.input_cost, d.output_cost, d.rpm, d.premium, d.enabled];
-    return d.id
-      ? one(
-          'UPDATE studio_models SET label=$1,provider=$2,model=$3,priority=$4,input_cost=$5,output_cost=$6,rpm=$7,premium=$8,enabled=$9,healthy=null,checked_at=null WHERE id=$10 RETURNING id',
-          [...args, d.id],
-        )
-      : one(
-          'INSERT INTO studio_models(label,provider,model,priority,input_cost,output_cost,rpm,premium,enabled) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id',
-          args,
-        );
+  async (d, user, req) => {
+    const old = await one(nativeModels + ' AND m.id=$1', [d.id]);
+    if (d.enabled && !modelCredentials(d)) throw badRequest('Configure the server key first.');
+    const updated = await rows(
+      `UPDATE studio_models m SET label=$1,model=$2,input_cost=$3,output_cost=$4,rpm=$5,enabled=$6,monthly_limit=$7,
+      healthy=null,checked_at=null,probe_version=null FROM studio_tier_models t
+      WHERE m.id=$8 AND m.id=t.model_id AND m.provider=$9 AND tier_model_valid(t.code,m.provider,$2) RETURNING m.id`,
+      [d.label, d.model, d.input_cost, d.output_cost, d.rpm, d.enabled, d.monthly_limit, d.id, d.provider],
+    );
+    if (!updated.length) throw badRequest('Keep the assigned provider and model family.');
+    await audit(req, 'studio.model_config', 'studio_models', d.id, { previous: old, updated: d });
+    return updated[0];
   },
 );
-post(adminStudio, '/health', z.object({ id }), async (d) => {
-  const model = await one('SELECT * FROM studio_models WHERE id=$1 AND enabled', [d.id]);
-  let healthy = false;
-  try {
-    await invokeStudioModel(model, 'Health check', 'Reply OK', null, 12);
-    healthy = true;
-  } catch {}
-  await query('UPDATE studio_models SET healthy=$2,checked_at=now() WHERE id=$1', [d.id, healthy]);
-  return { healthy };
-});
-// Testing incurs provider usage and requires an explicit action.
-adminStudio.post(
-  '/models/health',
-  ah(async (req, res) => {
-    const enabled = await enabledProviders();
-    const models = await rows('SELECT * FROM studio_models WHERE enabled ORDER BY priority,label');
-    const results = [];
-    for (const model of models) {
-      if (!enabled.includes(model.provider) || !modelCredentials(model)) {
-        results.push({
-          id: model.id,
-          label: model.label,
-          provider: model.provider,
-          healthy: null,
-          error: 'Provider disabled or not configured',
-        });
-        continue;
-      }
-      let healthy = false;
-      let error = null;
-      try {
-        await invokeStudioModel(model, 'Health check', 'Reply OK', null, 12);
-        healthy = true;
-      } catch (e) {
-        error = e.message;
-      }
-      results.push({ id: model.id, label: model.label, provider: model.provider, model: model.model, healthy, error });
-      await query('UPDATE studio_models SET healthy=$2,checked_at=now() WHERE id=$1', [model.id, healthy]);
-    }
-    res.json({ results });
-  }),
+post(adminStudio, '/health', z.object({ id }), async (d) =>
+  testModel(await one(nativeModels + ' AND m.id=$1 AND m.enabled', [d.id])),
 );
+post(adminStudio, '/models/health', z.object({}), async () => {
+  const models = await rows(nativeModels);
+  const results = await Promise.all(models.map(testModel));
+  return { results, healthy: results.length === 3 && results.every((r) => r.healthy) };
+});
 post(
   adminStudio,
   '/agent',
   z.object({
     id,
+    specialty: name.default('General'),
     sales_mode: z.enum(['individual', 'exclusive', 'addon', 'hidden']).default('individual'),
     addon_price: count.nullish(),
     studio_models: z.array(id).max(50),
@@ -413,8 +399,17 @@ post(
   }),
   async (d) => {
     await one(
-      'UPDATE ai_agents SET studio_models=$2,integrations=$3,instructions_public=$4,use_cases=$5,sales_mode=$6,addon_price=$7 WHERE id=$1 RETURNING id',
-      [d.id, d.studio_models, d.integrations, d.instructions_public, d.use_cases, d.sales_mode, d.addon_price],
+      'UPDATE ai_agents SET studio_models=$2,integrations=$3,instructions_public=$4,use_cases=$5,sales_mode=$6,addon_price=$7,specialty=$8 WHERE id=$1 RETURNING id',
+      [
+        d.id,
+        d.studio_models,
+        d.integrations,
+        d.instructions_public,
+        d.use_cases,
+        d.sales_mode,
+        d.addon_price,
+        d.specialty,
+      ],
     );
   },
 );

@@ -58,15 +58,49 @@ export async function testPlatform({ query, call, admin, alice, bob, agent_id, o
       return Response.json({ status: true, data: { ...payments.get(ref), status: 'success', id: 9876543 } });
     }
     if (!['openrouter.ai', 'api.anthropic.com'].includes(host)) throw Error('Unexpected provider');
-    calls.push([host, JSON.parse(opts.body).model]);
-    return Response.json({
-      content: [{ type: 'text', text: 'Sonnet reply' }],
-      choices: [{ message: { content: 'OpenRouter reply' } }],
-      usage: { input_tokens: 11, output_tokens: 5 },
-    });
+    const body = JSON.parse(opts.body);
+    const anthropic = host === 'api.anthropic.com';
+    assert.equal(
+      anthropic ? opts.headers['x-api-key'] : opts.headers.Authorization,
+      anthropic ? 'fixture-secret' : 'Bearer fixture-secret',
+    );
+    calls.push([host, body.model]);
+    const usage = anthropic ? { input_tokens: 11, output_tokens: 5 } : { prompt_tokens: 11, completion_tokens: 5 };
+    const name = anthropic ? body.tools[0].name : body.tools[0].function.name;
+    const check = name === 'verify_connection';
+    if ((anthropic ? body.tool_choice?.type : body.tool_choice) !== 'none') {
+      const input = check ? {} : { query: 'oranges' };
+      return Response.json(
+        anthropic
+          ? { usage, content: [{ type: 'tool_use', name, id: 'abc', input }] }
+          : {
+              usage,
+              choices: [
+                {
+                  message: {
+                    role: 'assistant',
+                    content: null,
+                    tool_calls: [{ id: 'abc', type: 'function', function: { name, arguments: JSON.stringify(input) } }],
+                  },
+                },
+              ],
+            },
+      );
+    }
+    const last = body.messages.at(-1);
+    const result = JSON.parse(anthropic ? last.content[0].content : last.content);
+    assert.equal(anthropic ? last.content[0].tool_use_id : last.tool_call_id, 'abc');
+    const text = check ? result.code : 'Finished';
+    return Response.json({ content: [{ type: 'text', text }], choices: [{ message: { content: text } }], usage });
   };
   try {
     const { models } = await owner('models');
+    const verified = await owner('studio/models/health', {});
+    assert.ok(verified.healthy);
+    assert.equal(calls.length, 6);
+    const { nativeAssignment } = await import('../src/services/intelligence.js');
+    assert.throws(() => nativeAssignment('basic', { BASIC_MODEL_PROVIDER: 'anthropic' }));
+    assert.throws(() => nativeAssignment('premium', { PREMIUM_MODEL_ID: 'claude-opus-4-6' }));
     const basic = models.find((m) => m.code === 'basic');
     await owner('models/tier-assignments/pro', { modelId: basic.id }, 400, 'PUT');
     await owner('models/tier-assignments/basic', { modelId: basic.id }, 200, 'PUT');
@@ -83,7 +117,15 @@ export async function testPlatform({ query, call, admin, alice, bob, agent_id, o
       ]);
       const data = await customer('studio');
       const expected = models.find((m) => m.code === code);
-      assert.equal(data.assigned.model, expected.model);
+      assert.equal(
+        data.assigned.label,
+        'Ghost Intelligence ' + { basic: 'Standard', pro: 'Advanced', premium: 'Elite' }[code],
+      );
+      assert.doesNotMatch(
+        JSON.stringify(data),
+        /openrouter|anthropic|qwen|deepseek|sonnet|chosen_model|studio_models/i,
+      );
+      const beforeBalance = data.balance;
       assert.ok(data.assigned.ready);
       assert.ok(!JSON.stringify(data).includes('fixture-secret'));
       const job = await enqueueAgentExecution({
@@ -98,8 +140,77 @@ export async function testPlatform({ query, call, admin, alice, bob, agent_id, o
       } = await query('SELECT status,model FROM ai_agent_executions WHERE id=$1', [job.id]);
       assert.equal(result.status, 'succeeded');
       assert.equal(result.model, expected.model);
+      assert.equal((await customer('studio')).balance, beforeBalance - 32);
+      const logs = (
+        await query('SELECT * FROM studio_model_calls WHERE execution_id=$1 AND user_id=$2', [job.id, bob.id])
+      ).rows;
+      assert.equal(logs.length, 2);
+      assert.ok(logs.every((row) => row.success && row.cost > 0));
       assert.deepEqual(calls.at(-1), [code === 'premium' ? 'api.anthropic.com' : 'openrouter.ai', expected.model]);
     }
+    await query("UPDATE ai_agent_subscriptions SET execution_status='paused' WHERE user_id=$1 AND agent_id<>$2", [
+      bob.id,
+      agent_id,
+    ]);
+    const setPlan = async (limit, settings = {}) =>
+      query(
+        `UPDATE studio_passes SET plan=plan||jsonb_build_object('agent_limit',$2::int,'options',$3::jsonb) WHERE id=$1`,
+        [pass.id, limit, settings],
+      );
+    const specialist = (
+      await query(
+        `INSERT INTO ai_agents(slug,name,specialty,system_prompt,backend_agent_id,status) VALUES('research-example','Research','Market research','Check facts carefully for this customer.','studio:research-example','published') RETURNING id`,
+      )
+    ).rows[0].id;
+    await owner('ghost-ai/brain/grant', { email: bob.email, agent_id: specialist, days: 30 });
+    await setPlan(1);
+    await customer('agents/' + specialist + '/activate', {}, 403);
+    await setPlan(2, { categories: 'General' });
+    await customer('agents/' + specialist + '/activate', {}, 403);
+    await setPlan(2, { collaborations: 1, concurrent: 1 });
+    await customer('agents/' + specialist + '/activate', {});
+    assert.equal((await customer('studio')).workforce.available, 0);
+    const brief = { objective: 'Market research for oranges', lead: agent_id };
+    const project = await customer('studio/project', brief);
+    await customer('studio/project', brief, 403);
+    await call(alice.token, '/api/member/studio/decision', { id: project.id, action: 'cancel' }, 404);
+    for (let i = 0; i < 3; i++) await runAgentWorkerTick();
+    const report = (await customer('studio')).projects[0];
+    assert.equal(report.state, 'review', JSON.stringify(report));
+    assert.equal(report.plan[0].agent, specialist);
+    assert.equal(report.results.length, 2);
+    await customer('studio/decision', { id: report.id, action: 'email' }, 400);
+    await customer('studio/decision', { id: report.id, action: 'approve' });
+    await customer('studio/decision', { id: report.id, action: 'approve' }, 400);
+    assert.equal(
+      (
+        await query('SELECT 1 FROM ai_documents WHERE user_id=$1 AND name=$2', [
+          bob.id,
+          'Team-report-' + project.id + '.txt',
+        ])
+      ).rowCount,
+      1,
+    );
+    await setPlan(1);
+    await customer('agents/' + specialist + '/run', { task: 'Market research' }, 403);
+    await setPlan(10, { concurrent: 1 });
+    await customer('agents/' + specialist + '/run', { task: 'Market research' }, 202);
+    await customer('agents/' + agent_id + '/run', { task: 'Second concurrent task' }, 403);
+    await runAgentWorkerTick();
+    console.log(
+      'PASS slot activation, category, downgrade, concurrency, project matching, coordination, consent, shared report and isolation',
+    );
+    const priorKey = config.ghostAi.providers.anthropic.apiKey;
+    config.ghostAi.providers.anthropic.apiKey = '';
+    const beforeFailure = calls.length;
+    const noKey = await customer('agents/' + agent_id + '/run', { task: 'No legacy fallback' }, 202);
+    await runAgentWorkerTick();
+    assert.equal(calls.length, beforeFailure);
+    assert.equal(
+      (await query('SELECT status FROM ai_agent_executions WHERE id=$1', [noKey.id])).rows[0].status,
+      'failed',
+    );
+    config.ghostAi.providers.anthropic.apiKey = priorKey;
     const before = calls.length;
     await query(
       "UPDATE studio_passes SET plan=jsonb_set(plan,'{backend_model}','true') WHERE user_id=$1 AND kind='mcp'",
@@ -109,12 +220,15 @@ export async function testPlatform({ query, call, admin, alice, bob, agent_id, o
     await runAgentWorkerTick();
     assert.equal((await other('get_task_results', { task_id: remote.id })).status, 'failed');
     assert.equal(calls.length, before);
-    console.log('PASS paid Basic, Pro and Premium inference and MCP isolation');
+    console.log(
+      'PASS simulated Basic, Pro and Premium tool round trips, customer credits, cost attribution and MCP isolation',
+    );
     const task = await customer('platform/automation', {
       name: 'Morning summary',
       agent: agent_id,
       task: 'brief',
-      repeat: 'once',
+      repeat: 'weekly',
+      email: true,
       start: new Date(Date.now() + 600000).toISOString(),
     });
     await call(alice.token, '/api/member/platform/automation/state', { id: task.id, enabled: false }, 404);
@@ -123,6 +237,10 @@ export async function testPlatform({ query, call, admin, alice, bob, agent_id, o
     assert.equal(await dispatchScheduledTasks(), 0);
     await runAgentWorkerTick();
     assert.equal((await customer('platform/automation')).items[0].latest, 'succeeded');
+    await dispatchScheduledTasks();
+    const reminder = (await customer('platform/automation')).items[0];
+    assert.equal(reminder.delivery, 'sent');
+    assert.ok(new Date(reminder.next_run_at) > Date.now() + 6 * 86400000);
     await checkUpcomingRenewals();
     await checkUpcomingRenewals();
     await processPendingReminders();

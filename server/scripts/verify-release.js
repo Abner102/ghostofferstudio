@@ -32,6 +32,7 @@ try {
   const status = await health.json();
   result.backend = status.revision || 'unidentified';
   result.database = status.database;
+  result.intelligenceChecksPassed = status.intelligenceChecksPassed ?? 0;
   const auth = await (await check(api + '/.well-known/oauth-authorization-server')).json();
   result.oauth =
     auth.issuer === api &&
@@ -43,6 +44,7 @@ try {
     result.frontend !== target ||
     result.backend !== target ||
     result.database !== 'up' ||
+    result.intelligenceChecksPassed !== 3 ||
     !result.oauth ||
     !result.cors ||
     !result.modules ||

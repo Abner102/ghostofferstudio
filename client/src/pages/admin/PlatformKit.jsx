@@ -27,6 +27,7 @@ export function Panel({ title, description, path, children }) {
     fail('');
     try {
       const result = await api(url, { body, method });
+      if (result?.healthy === false) await load();
       if (result?.healthy === false)
         throw Error('Provider test failed. Check the model ID, provider permissions, billing and key.');
       await load();

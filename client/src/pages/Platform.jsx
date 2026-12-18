@@ -10,7 +10,7 @@ export function Automation({ admin = false }) {
       description={
         admin
           ? 'Monitor scheduled agent runs and pause tasks. Only the owner can resume a task.'
-          : 'Schedule a task once or every 24 hours. Each run uses your Workspace allowance and appears in Agent activity.'
+          : 'Schedule a task once, daily or weekly. Each run uses your Workspace allowance and appears in Agent activity.'
       }
     >
       {(d, act) => (
@@ -44,6 +44,7 @@ export function Automation({ admin = false }) {
                   e.preventDefault();
                   const form = e.currentTarget;
                   const values = Object.fromEntries(new FormData(form));
+                  values.email = values.email === 'on';
                   values.start = new Date(values.start).toISOString();
                   if (await act(values)) form.reset();
                 }}
@@ -71,11 +72,15 @@ export function Automation({ admin = false }) {
                   <select name="repeat" className="input">
                     <option value="once">Once</option>
                     <option value="daily">Every 24 hours</option>
+                    <option value="weekly">Every 7 days</option>
                   </select>
                 </label>
                 <label className="sm:col-span-2">
                   Instructions
                   <textarea maxLength={12000} className="input" name="task" required />
+                </label>
+                <label>
+                  <input type="checkbox" name="email" /> Email each completed report to my account
                 </label>
                 <button className={primary}>Schedule task</button>
               </form>
@@ -94,7 +99,8 @@ export function Automation({ admin = false }) {
                   {w.trigger_type} · Next {date(w.next_run_at)}
                 </p>
                 <p>
-                  {w.total_runs} dispatched · Latest {w.latest || '—'} {w.last_error}
+                  {w.total_runs} dispatched · Latest {w.latest || '—'} {w.last_error}{' '}
+                  {w.delivery && ' · Email ' + (w.delivery === 'sent' ? 'accepted for delivery' : w.delivery)}
                 </p>
                 {w.status !== 'completed' && (!admin || w.enabled) && (
                   <button

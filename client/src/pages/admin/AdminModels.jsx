@@ -17,30 +17,12 @@ export default function AdminModels() {
               Provider permissions
             </Link>
           </div>
-          <div className="grid gap-3 lg:grid-cols-3">
-            {['basic', 'pro', 'premium'].map((code) => (
-              <label key={code} className="card p-4 font-semibold capitalize">
-                {code}
-                <select
-                  className="input mt-2"
-                  value={d.models.find((m) => m.code === code)?.id || ''}
-                  onChange={(e) => act({ modelId: e.target.value }, '/admin/models/tier-assignments/' + code, 'PUT')}
-                >
-                  {d.models
-                    .filter((m) =>
-                      code === 'premium'
-                        ? m.provider === 'anthropic' && /^claude-.*sonnet/.test(m.model)
-                        : m.provider === 'openrouter' && m.model.startsWith(code === 'basic' ? 'qwen/' : 'deepseek/'),
-                    )
-                    .map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.model}
-                      </option>
-                    ))}
-                </select>
-              </label>
-            ))}
-          </div>
+          <button
+            className={primary}
+            onClick={() => confirm('Run three billable tool checks?') && act({}, '/admin/studio/models/health')}
+          >
+            Test all three connections and tools
+          </button>
           <Cards items={d.models}>
             {(m) => (
               <>
@@ -65,6 +47,7 @@ export default function AdminModels() {
                   {m.checked_at && new Date(m.checked_at).toLocaleString()}
                 </p>
                 <p>
+                  {m.latency != null && m.latency + ' ms · '}
                   {m.successes} / {m.calls} successful · {m.tokens} tokens · USD {(m.cost / 1e6).toFixed(6)}
                 </p>
                 <button
@@ -74,7 +57,7 @@ export default function AdminModels() {
                     confirm('Send a short billable provider test?') && act({ id: m.id }, '/admin/studio/health')
                   }
                 >
-                  Test connection
+                  Test connection and tools
                 </button>
               </>
             )}

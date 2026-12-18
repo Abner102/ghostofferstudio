@@ -16,9 +16,10 @@ Object.assign(process.env, {
   MCP_TOKEN_SECRET: randomBytes(48).toString('hex'),
   MCP_ISSUER_URL: 'http://localhost:4000',
   FRONTEND_URL: 'http://localhost:5173',
-  AI_PROVIDER_API_KEY: '',
+  STUDIO_OPENROUTER_KEY:'fixture-secret', STUDIO_ANTHROPIC_KEY:'fixture-secret',
+  AI_PROVIDER_API_KEY: 'obsolete',
   AI_CREDENTIAL_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
-  AI_PROVIDER_MODEL: '',
+  AI_PROVIDER_MODEL: 'wrong-model',
   EMAIL_TRANSPORT: 'json',
   SCHEDULER_ENABLED: 'false',
 });
@@ -133,6 +134,7 @@ try {
   } = await upload(bundle);
   const agent_id = v.agent_id;
   const [version] = (await manage('agents/' + agent_id)).items;
+  assert.equal((await manage('versions/'+version.id+'/preview',{tier:'basic',task:'brief'})).mode,'Workflow preview');
   assert.deepEqual(version.files.map((f) => f.kind).sort(), [
     'instructions',
     'manifest',
@@ -230,8 +232,9 @@ try {
   const failed = await other('get_task_results', { task_id: noModel.id });
   assert.equal(failed.status, 'failed');
   assert.match(failed.error_message, /Authorize a model/);
-  await manage('policy', { provider: 'gemini', enabled: false }, 200, 'PUT');
-  assert.equal((await manage('operations')).providers.find((p) => p.provider === 'gemini').enabled, false);
+  await manage('policy', { provider: 'anthropic', enabled: false }, 200, 'PUT');
+  assert.equal((await manage('operations')).providers.find((p) => p.provider === 'anthropic').enabled, false);
+  await manage('policy',{provider:'anthropic',enabled:true},200,'PUT');
   console.log('PASS key-free execution, idempotency, queue limits, cancellation, shared conversations and monitoring');
   await new Promise((resolve) => server.close(resolve));
   await migrate({ log: () => {} });

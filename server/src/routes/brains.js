@@ -1,3 +1,4 @@
+import { previewBlueprint } from '../services/brain-runtime.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { config } from '../config.js';
@@ -7,7 +8,7 @@ import { audit } from '../services/audit.js';
 import { changeVersion, ingest } from '../services/brain-registry.js';
 import { brain, entitlement } from '../services/business-brain.js';
 import { runTool, toolSet, logEvent } from '../services/brain-tools.js';
-import { AI_PROVIDERS, enabledProviders, serverModel } from '../services/ai-provider.js';
+import { AI_PROVIDERS, enabledProviders } from '../services/ai-provider.js';
 import { cancelAgentExecution } from '../services/agent-engine.js';
 
 // Mounted behind member auth and super-admin auth respectively.
@@ -79,12 +80,11 @@ memberBrain.put(
   '/model/:id',
   ah(async (req, res) => {
     const approval = parse(z.object({ model: z.string().max(260).nullable() }), req.body);
-    if (approval.model !== null && approval.model !== serverModel()) throw badRequest('Refresh provider settings.');
-    const result = await query('UPDATE ai_agent_subscriptions SET server_model=$3 WHERE user_id=$1 AND id=$2 AND (ai_access_basis(id) IS NOT NULL OR $3::text IS NULL)', [
-      req.user.id,
-      parse(id, req.params.id),
-      approval.model,
-    ]);
+    if (approval.model !== null) throw badRequest('Refresh provider settings.');
+    const result = await query(
+      'UPDATE ai_agent_subscriptions SET server_model=$3 WHERE user_id=$1 AND id=$2 AND (ai_access_basis(id) IS NOT NULL OR $3::text IS NULL)',
+      [req.user.id, parse(id, req.params.id), approval.model],
+    );
     if (!result.rowCount) throw notFound();
     await audit(req, 'brain.model', 'subscription', req.params.id, approval);
     res.json({ ok: true });
@@ -106,11 +106,12 @@ adminBrain.get(
     const agentId = parse(id, req.params.id);
     const items = await rows(
       `SELECT v.id,v.revision,v.created_at,v.author,v.id=a.live_version AS active,
+    (SELECT count(*) FROM ai_agent_subscriptions x WHERE x.agent_id=a.id AND x.blueprint_version IS DISTINCT FROM v.id) AS previous_instances,
     coalesce(sum(octet_length(s.body)),0) AS bytes,
     coalesce(json_agg(json_build_object('path',s.path,'kind',s.kind,'digest',s.digest,'bytes',octet_length(s.body))
       ORDER BY s.path) FILTER(WHERE s.path IS NOT NULL),'[]') AS files
     FROM ai_versions v JOIN ai_agents a ON a.id=v.agent_id LEFT JOIN ai_sources s ON s.version_id=v.id
-    WHERE v.agent_id=$1 GROUP BY v.id,a.live_version ORDER BY v.revision DESC`,
+    WHERE v.agent_id=$1 GROUP BY v.id,a.id,a.live_version ORDER BY v.revision DESC`,
       [agentId],
     );
     res.json({ items });
@@ -129,6 +130,40 @@ adminBrain.get(
     if (!item) throw notFound();
     await audit(req, 'brain.inspect', 'ai_version', version);
     res.json(item.body ? { text: item.body.toString('utf8') } : item);
+  }),
+);
+adminBrain.post(
+  '/versions/:id/preview',
+  ah(async (req, res) => {
+    const version = parse(id, req.params.id);
+    const { tier, task } = parse(
+      z.object({ tier: z.enum(['basic', 'pro', 'premium']), task: z.string().trim().min(1).max(3000) }),
+      req.body,
+    );
+    await audit(req, 'brain.preview', 'ai_version', version, { tier });
+    try {
+      res.json(await previewBlueprint(version, tier, task));
+    } catch {
+      throw badRequest('Preview unavailable. Check revision and model health.');
+    }
+  }),
+);
+adminBrain.post(
+  '/versions/:id/migrate',
+  ah(async (req, res) => {
+    const version = parse(id, req.params.id);
+    const changed = await query(
+      `UPDATE ai_agent_subscriptions s SET blueprint_version=v.id
+   FROM ai_versions v JOIN ai_agents a ON a.live_version=v.id AND a.id=v.agent_id
+   WHERE v.id=$1 AND a.status='published' AND s.agent_id=a.id AND s.blueprint_version IS DISTINCT FROM v.id
+   AND length(trim(v.prompt))>0 AND NOT EXISTS(SELECT FROM ai_agent_executions e WHERE e.subscription_id=s.id AND e.status IN ('running','queued'))
+   AND NOT EXISTS(SELECT FROM ai_versions prior WHERE prior.id=s.blueprint_version AND
+     (prior.backend_id IS DISTINCT FROM v.backend_id OR prior.settings->'required_integrations' IS DISTINCT FROM v.settings->'required_integrations'
+      OR prior.settings->'onboarding_questions' IS DISTINCT FROM v.settings->'onboarding_questions'))`,
+      [version],
+    );
+    await audit(req, 'brain.migrate', 'ai_version', version, { instances: changed.rowCount });
+    res.json({ updated: changed.rowCount });
   }),
 );
 for (const operation of ['edit', 'restore']) {
@@ -231,7 +266,6 @@ adminBrain.get(
       provider,
       label: p.label,
       enabled: enabled.includes(provider),
-      model: config.ghostAi.providerType === provider ? serverModel() : null,
       usage: usage.find((u) => u.provider === provider),
     }));
     const events =

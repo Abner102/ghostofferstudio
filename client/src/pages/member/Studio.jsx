@@ -1,3 +1,4 @@
+import Workforce from './Workforce';
 import { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Bot, Cpu, PlugZap, Wallet, ArrowUpRight } from 'lucide-react';
@@ -29,7 +30,7 @@ export function Summary({ data }) {
           'Workspace tokens',
           num(data.balance),
           data.assigned
-            ? data.assigned.label + ' · ' + (data.assigned.ready ? data.assigned.provider : 'Setup required')
+            ? data.assigned.label + ' · ' + (data.assigned.ready ? 'Ready' : 'Setup required')
             : workspace?.plan.name || 'See plans',
           'plans',
         ],
@@ -214,15 +215,7 @@ function Plans({ data, act, busy, verify }) {
                             {num(p.execution_limit)} executions · {p.plugin_limit} connected accounts
                           </p>
                         )}
-                        {kind === 'workspace' && (
-                          <p>
-                            {{
-                              basic: 'Qwen via OpenRouter',
-                              pro: 'DeepSeek via OpenRouter',
-                              premium: 'Claude Sonnet via Anthropic',
-                            }[p.code] || (p.premium ? 'Premium and standard models' : 'Standard models')}
-                          </p>
-                        )}
+                        {kind === 'workspace' && <p>{p.intelligence}</p>}
                         {kind === 'mcp' && <p>External reasoning and Studio workflows</p>}
                       </div>
                       <p>{p.options.features}</p>
@@ -321,11 +314,11 @@ function Plans({ data, act, busy, verify }) {
         </div>
       ))}
       <details className="card p-4 text-sm">
-        <summary className="cursor-pointer font-semibold">Token ledger and model usage</summary>
+        <summary className="cursor-pointer font-semibold">Credit history and agent usage</summary>
         {data.usage.map((x, i) => (
           <p key={i} className="mt-3 break-words">
-            {data.agents.find((a) => a.agent_id === x.agent_id)?.name} · {x.source} · {x.provider} / {x.model} ·{' '}
-            {x.runs} runs · {num(x.input)} in · {num(x.output)} out
+            {data.agents.find((a) => a.agent_id === x.agent_id)?.name} · {x.source} · {x.runs} runs · {num(x.input)} in
+            · {num(x.output)} out
           </p>
         ))}
         {data.ledger.map((x, i) => (
@@ -445,8 +438,8 @@ function Workspace({ agent: a, data, act, busy }) {
               : 'What should ' + a.name + ' accomplish for you?';
   return (
     <div className="space-y-4">
-      <details className="card p-5" open={!Object.keys(a.interview).length}>
-        <summary className="cursor-pointer font-semibold">Set up {a.name} · Model and permissions</summary>
+      <details className="card p-5" open={!Object.values(a.interview).some(Boolean)}>
+        <summary className="cursor-pointer font-semibold">Set up {a.name} · Intelligence and permissions</summary>
         <form
           className="mt-4 grid gap-3 text-sm md:grid-cols-2"
           onSubmit={(e) => {
@@ -473,32 +466,10 @@ function Workspace({ agent: a, data, act, busy }) {
               />
             </label>
           ))}
-          {data.assigned ? (
-            <p className="md:col-span-2">
-              Assigned model · {data.assigned.label} · {data.assigned.model} via {data.assigned.provider}
-            </p>
-          ) : (
-            <label className="min-w-0 md:col-span-2">
-              Preferred Workspace model
-              <select
-                className="input mt-1"
-                value={form.chosen_model || ''}
-                onChange={(e) => set({ ...form, chosen_model: e.target.value || null })}
-              >
-                <option value="">Automatic · approved models in priority order</option>
-                {data.models
-                  .filter((m) => a.studio_models.includes(m.id))
-                  .map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label} · {m.provider}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          )}
+          <p>{data.assigned?.label || 'Choose a Workspace plan to use Ghost Intelligence.'}</p>
           <p className="text-xs text-slate-600 md:col-span-2">
-            Hosted requests use your agent setup and may use an approved fallback model. Only share business information
-            you are authorized to use. Never enter passwords or tokens.
+            Third-party AI services process your requests, agent setup, and any authorised Business Brain context. Share
+            only information you have permission to use. Never enter passwords or access tokens.
           </p>
           {['share_brain', 'mcp_enabled'].map((k) => (
             <label key={k}>
@@ -507,11 +478,11 @@ function Workspace({ agent: a, data, act, busy }) {
             </label>
           ))}
           <button className={primary} disabled={busy}>
-            Save agent setup
+            Confirm and save agent setup
           </button>
         </form>
       </details>
-      {a.execution_status === 'active' ? (
+      {data.workforce.roster.find((r) => r.id === a.agent_id)?.enabled ? (
         <>
           <Thread agent_id={a.agent_id} active initial="" />
           {active(data, 'workspace') && <Workflow agent={a} />}
@@ -645,7 +616,12 @@ export default function Studio({ section }) {
         window.location.assign(r.authorizationUrl || r.url);
         return;
       }
-      toast('Saved');
+      if (path === 'decision' && body.action === 'email')
+        toast(
+          r.status === 'sent' ? 'Accepted for delivery' : 'Email ' + r.status,
+          r.status === 'sent' ? 'success' : 'error',
+        );
+      else toast('Saved');
       await load();
     } catch (e) {
       toast(e.message, 'error');
@@ -672,15 +648,7 @@ export default function Studio({ section }) {
   return (
     <div className="space-y-5 text-sm">
       <Summary data={data} />
-      {data.assigned && (
-        <div className="card p-4 text-sm break-words">
-          <b>Assigned Workspace model · {data.assigned.label}</b>
-          <p>
-            {data.assigned.model} via {data.assigned.provider} ·{' '}
-            {data.assigned.ready ? 'Configured' : 'Provider setup required'}
-          </p>
-        </div>
-      )}
+      {section === 'workspace' && <Workforce {...{ data, act, busy, load }} />}
       {section === 'workspace' && (
         <>
           {agent ? (
@@ -699,7 +667,28 @@ export default function Studio({ section }) {
                   ))}
                 </select>
               </label>
-              <Workspace key={agent.agent_id} {...{ agent, data, busy, act }} />
+              <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_15rem]">
+                <div className="min-w-0">
+                  <Workspace key={agent.agent_id} {...{ agent, data, busy, act }} />
+                </div>
+                <aside className="card min-w-0 space-y-3 break-words p-5">
+                  <h3 className="font-bold">{agent.name}</h3>
+                  <p>{agent.use_cases || data.workforce.roster.find((a) => a.id === agent.agent_id)?.description}</p>
+                  <p>{data.assigned?.label || 'No Workspace plan'}</p>
+                  <p>Business Brain · {agent.share_brain ? 'Connected' : 'Private'}</p>
+                  <p>
+                    Integrations ·{' '}
+                    {data.accounts
+                      .filter((c) => c.status === 'active' && c.agents.includes(agent.agent_id))
+                      .map((c) => c.label)
+                      .join(', ') || 'None'}
+                  </p>
+                  <p>MCP · {data.authorizedAgents.includes(agent.agent_id) ? 'Allowed' : 'Off'}</p>
+                  <Link className={btn} to={root + 'activity'}>
+                    Task history
+                  </Link>
+                </aside>
+              </div>
             </>
           ) : (
             <Link to="/dashboard/agents" className={primary}>

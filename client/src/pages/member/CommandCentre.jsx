@@ -246,7 +246,7 @@ function AgentCards({ data }) {
               <div className="space-y-2 rounded-xl bg-slate-900 p-4 text-sm text-white">
                 {assigned && (
                   <p>
-                    Workspace · {assigned.label} · {assigned.model} via {assigned.provider}
+                    Workspace · {assigned.label}
                   </p>
                 )}
                 <p className="font-semibold">Agent Brain · Read only</p>

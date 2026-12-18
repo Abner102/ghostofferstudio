@@ -1,5 +1,11 @@
 # CHANGELOG.md - Development Milestones and Changes
 
+## Subscription workforce and Ghost Intelligence
+
+- Restricted native inference to three verified families, removed customer overrides and added tool round trips, per-customer metering and server-only activation checks.
+- Added plan and category enforcement, project coordination, review and document approval, versioned blueprint previews and weekly task delivery.
+- Added workforce schema, migration and test coverage. See [release notes](WORKFORCE-RELEASE.md) for verification limits.
+
 ## Studio dashboard expansion
 
 - Repaired startup and build failures in the model, token and subscription code. Made extension migrations repeatable and kept private tables behind the API.

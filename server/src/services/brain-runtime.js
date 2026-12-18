@@ -1,6 +1,6 @@
 import { query } from '../db/pool.js';
 import { brain, memory, searchKnowledge, turns, conversation } from './business-brain.js';
-import { executeWithModelProvider } from './ai-provider.js';
+import { executeWithModelProvider, invokeStudioModel, nativeModels } from './ai-provider.js';
 
 async function resources(versionId, task) {
   if (!versionId) return { guidance: '', workflow: null };
@@ -39,7 +39,8 @@ async function resources(versionId, task) {
 export async function runBrain(job, agent, answers) {
   const { task, parameters, context } = job.request_data;
   const { user_id: userId, agent_id: agentId, conversation_id: id } = job;
-  const { workflow, guidance } = await resources(job.version_id, task);
+  const { workflow: matched, guidance } = await resources(job.version_id, task);
+  const workflow = job.request_data.projectId ? null : matched;
   const tools = !job.request_data.useBrain
     ? []
     : workflow?.steps || ['search_business_knowledge', 'read_memory', 'read_history'];
@@ -79,6 +80,30 @@ export async function runBrain(job, agent, answers) {
         guidance,
     },
     task,
+    tool: job.request_data.useBrain
+      ? {
+          name: 'search_business_knowledge',
+          description: 'Search the signed-in customer’s approved documents for a relevant term.',
+          parameters: {
+            type: 'object',
+            properties: { query: { type: 'string' } },
+            required: ['query'],
+            additionalProperties: false,
+          },
+          async run(args) {
+            if (
+              typeof args?.query !== 'string' ||
+              !args.query.trim() ||
+              args.query.length > 200 ||
+              Object.keys(args).length !== 1
+            )
+              throw Error('Invalid search');
+            const hits = await searchKnowledge(userId, args.query, 0, 3);
+            trace.documents = [...new Set([...trace.documents, ...hits.map((hit) => hit.id)])];
+            return hits.map(({ name, content }) => ({ name, content: content.slice(0, 1800) }));
+          },
+        }
+      : null,
     setup: { answers, profile, documents, notes, history, summary: thread?.summary, parameters, context },
   });
   const answer = completion.text.toLowerCase().replace(/\s+/g, ' ');
@@ -91,4 +116,32 @@ export async function runBrain(job, agent, answers) {
     }
   }
   return { ...completion, text: completion.text.slice(0, 64000), trace };
+}
+export async function previewBlueprint(version, tier, task) {
+  const {
+    rows: [v],
+  } = await query('SELECT prompt,settings FROM ai_versions WHERE id=$1', [version]);
+  if (!v?.prompt) throw Error('Blueprint unavailable');
+  const { guidance, workflow } = await resources(version, task);
+  if (workflow)
+    return {
+      text: workflow.template.replace(/\{\{task\}\}/g, () => task).replace(/\{\{[a-z_.]+\}\}/g, '[sample]'),
+      mode: 'Workflow preview',
+    };
+  const {
+    rows: [model],
+  } = await query(nativeModels + ' AND t.code=$1', [tier]);
+  const reply = await invokeStudioModel(
+    model,
+    'Sandbox. No customer data or external actions. Simulate this blueprint.\n' +
+      v.prompt +
+      '\n' +
+      JSON.stringify(v.settings) +
+      '\n' +
+      guidance,
+    task,
+    null,
+    800,
+  );
+  return { text: reply.text, mode: 'Draft response' };
 }

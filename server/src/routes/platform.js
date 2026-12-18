@@ -1,3 +1,4 @@
+import { limits, requireSlot } from '../services/workforce.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { config } from '../config.js';
@@ -23,7 +24,7 @@ for (const router of [ownerPlatform, customerPlatform]) {
     ah(async (req, res) => {
       const owner = admin ? null : req.user.id;
       const items = await list(
-        `SELECT w.id,w.name,w.enabled,w.status,w.trigger_type,w.last_run_at,w.next_run_at,w.total_runs,w.last_error,a.name AS agent,
+        `SELECT w.id,w.name,w.enabled,w.status,w.trigger_type,(SELECT h.output_data->>'email' FROM workflow_executions h WHERE h.workflow_id=w.id ORDER BY h.created_at DESC LIMIT 1) AS delivery,w.last_run_at,w.next_run_at,w.total_runs,w.last_error,a.name AS agent,
  CASE WHEN $1::uuid IS NULL THEN u.email ELSE w.description END AS detail,
  (SELECT e.status FROM workflow_executions h JOIN ai_agent_executions e ON e.id=h.agent_execution_id WHERE h.workflow_id=w.id ORDER BY h.created_at DESC LIMIT 1) AS latest
  FROM workflows w JOIN users u ON u.id=w.user_id LEFT JOIN ai_agents a ON a.id=w.agent_id WHERE w.type='agent_task' AND ($1::uuid IS NULL OR w.user_id=$1) ORDER BY w.created_at DESC`,
@@ -32,7 +33,7 @@ for (const router of [ownerPlatform, customerPlatform]) {
       res.json({
         items,
         scheduler: config.scheduler.enabled,
-        active: !admin && !!(await passFor(owner, 'workspace')),
+        active: !admin && limits((await passFor(owner, 'workspace'))?.plan).automations,
         agents: admin
           ? []
           : await list(
@@ -47,7 +48,8 @@ for (const router of [ownerPlatform, customerPlatform]) {
     ah(async (req, res) => {
       const { id, enabled } = parse(z.object({ id: uuid, enabled: z.boolean() }), req.body);
       if (admin && enabled) throw forbidden('Customers must resume their own tasks.');
-      if (enabled && !(await passFor(req.user.id, 'workspace'))) throw forbidden('Workspace access required.');
+      if (enabled && !limits((await passFor(req.user.id, 'workspace'))?.plan).automations)
+        throw forbidden('Workspace access required.');
       const r = await query(
         `UPDATE workflows SET enabled=$2,status=CASE WHEN $2 THEN 'active' ELSE 'paused' END,last_error=NULL WHERE id=$1 AND type='agent_task' AND status<>'completed' AND ($3::uuid IS NULL OR user_id=$3)`,
         [id, enabled, admin ? null : req.user.id],
@@ -67,17 +69,20 @@ customerPlatform.post(
         task: z.string().trim().min(1).max(12000),
         agent: uuid,
         start: z.string().datetime(),
-        repeat: z.enum(['once', 'daily']),
+        repeat: z.enum(['once', 'daily', 'weekly']),
+        email: z.boolean().default(false),
       }),
       req.body,
     );
     if (new Date(d.start) <= new Date()) throw badRequest('Choose a future start time.');
     if (!config.scheduler.enabled) throw badRequest('Scheduling is disabled.');
-    if (!(await passFor(req.user.id, 'workspace'))) throw forbidden('Workspace access required.');
+    if (!limits((await passFor(req.user.id, 'workspace'))?.plan).automations)
+      throw forbidden('Workspace access required.');
+    await requireSlot(req.user.id, d.agent, await passFor(req.user.id, 'workspace'), { query });
     const r = await query(
-      `INSERT INTO workflows(user_id,name,description,type,trigger_type,agent_id,status,next_run_at,timezone)
- SELECT user_id,$2,$3,'agent_task',$4,agent_id,'active',$5,'UTC' FROM ai_agent_subscriptions WHERE user_id=$1 AND agent_id=$6 AND execution_status='active' AND ai_access_basis(id) IS NOT NULL RETURNING id`,
-      [req.user.id, d.name, d.task, d.repeat, d.start, d.agent],
+      `INSERT INTO workflows(user_id,name,description,type,trigger_type,agent_id,status,next_run_at,timezone,trigger_config)
+ SELECT user_id,$2,$3,'agent_task',$4,agent_id,'active',$5,'UTC',$7 FROM ai_agent_subscriptions WHERE user_id=$1 AND agent_id=$6 AND execution_status='active' AND ai_access_basis(id) IS NOT NULL RETURNING id`,
+      [req.user.id, d.name, d.task, d.repeat, d.start, d.agent, { email: d.email }],
     );
     if (!r.rowCount) throw forbidden('Activate your agent first.');
     res.json(r.rows[0]);

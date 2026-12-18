@@ -1,3 +1,4 @@
+import {verifiedCount} from './services/ai-provider.js';
 import {visit,affiliates,manageAffiliates} from './routes/affiliates.js';
 import {operations} from './routes/main-admin.js';
 import { scopes as mcpScopes } from './services/brain-tools.js';
@@ -90,7 +91,7 @@ export function createApp() {
   app.get('/api/health', async (_req, res) => {
     try {
       await query('SELECT 1');
-      res.json({ ok: true, database: 'up', revision: process.env.RENDER_GIT_COMMIT || null, time: new Date().toISOString() });
+      res.json({ ok: true, database: 'up', intelligenceChecksPassed: await verifiedCount().catch(()=>null), revision: process.env.RENDER_GIT_COMMIT || null, time: new Date().toISOString() });
     } catch {
       res.status(503).json({ ok: false, database: 'down' });
     }

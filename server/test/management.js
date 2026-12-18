@@ -137,6 +137,7 @@ export async function bundles({ manage, call, query, admin }) {
   assert.equal(after.agents.length, 1);
   assert.equal(after.invoices[0].amount, 19800);
   assert.equal(after.balance, basic.tokens);
+  assert.equal((await query("SELECT count(*) n FROM studio_ledger WHERE entry LIKE ($1||':month:%')",[reference])).rows[0].n,11);
   await api('/select', { id: after.passes[0].id, agents: [agents[1]] }, 403);
   await call(token, '/api/member/agents/' + agents[0] + '/checkout', { period: 'monthly' }, 409);
   assert.equal((await meterMcp(user.id)).id, after.passes[0].id);
@@ -168,6 +169,7 @@ export async function bundles({ manage, call, query, admin }) {
   await manage('/plan', { ...basic, code: 'flex-plus', agent_limit: 2, options: { currency: 'NGN' } });
   const next = await api('/checkout', { code: 'flex-plus', selected: agents });
   assert.ok((await api('/verify/' + next.reference)).paid);
+  assert.equal((await query("SELECT sum(amount)::bigint AS future FROM studio_ledger WHERE user_id=$1 AND valid_from>now()",[user.id])).rows[0].future,0);
   assert.equal((await api('')).agents.length, 2);
   assert.equal(await passFor(user.id, 'mcp'), undefined);
   const down = await api('/checkout', { code: 'flex', selected: [agents[1]] });

@@ -34,14 +34,18 @@ services:
         sync: false
       - key: STUDIO_ANTHROPIC_KEY
         sync: false
-      - key: AI_PROVIDER_BASE_URL
-        value: https://api.openai.com/v1
-      - key: AI_PROVIDER_TYPE
-        value: openai_compatible
-      - key: AI_PROVIDER_API_KEY
-        sync: false
-      - key: AI_PROVIDER_MODEL
-        sync: false
+      - key: BASIC_MODEL_PROVIDER
+        value: "openrouter"
+      - key: BASIC_MODEL_ID
+        value: "qwen/qwen3-235b-a22b-2507"
+      - key: PRO_MODEL_PROVIDER
+        value: "openrouter"
+      - key: PRO_MODEL_ID
+        value: "deepseek/deepseek-v3.2"
+      - key: PREMIUM_MODEL_PROVIDER
+        value: "anthropic"
+      - key: PREMIUM_MODEL_ID
+        value: "claude-sonnet-5-5"
       - key: AI_CREDENTIAL_ENCRYPTION_KEY
         generateValue: true
       - key: MCP_ISSUER_URL

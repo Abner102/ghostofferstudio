@@ -34,18 +34,17 @@ export async function exercise({ shop, manage, pay, agent_id, call, registered, 
   const user = registered.user.id;
   const baseFetch = globalThis.fetch;
   Object.assign(process.env, {
-    STUDIO_OLLAMA_URL: 'https://model.example.test/v1',
     STUDIO_GOOGLE_CLIENT_ID: 'test',
     STUDIO_GOOGLE_CLIENT_SECRET: 'fake',
   });
   let calls = 0;
   globalThis.fetch = async (url, opts) => {
     const path = new URL(url);
-    if (path.hostname === 'model.example.test') {
+    if (path.hostname === 'openrouter.ai') {
       const { model } = JSON.parse(opts.body);
-      if (model === 'down') return new Response(null, { status: 503 });
-      if (model === 'analyst')
+      if (model.startsWith('deepseek/'))
         return Response.json({
+          usage:{prompt_tokens:50,completion_tokens:46},
           choices: [
             {
               message: {
@@ -85,24 +84,15 @@ export async function exercise({ shop, manage, pay, agent_id, call, registered, 
     return baseFetch(url, opts);
   };
   try {
-    const model = (name, priority) =>
-      manage('/model', {
-        label: name,
-        model: name,
-        provider: 'ollama',
-        enabled: true,
-        premium: false,
-        priority,
-        rpm: 20,
-        input_cost: 1000000,
-        output_cost: 1000000,
-      });
-    const first = await model('down', 1),
-      second = await model('qwen', 2),
-      analyst = await model('analyst', 10);
+    const {models}=await manage();
+    const first=models.find(m=>m.code==='basic'),analyst=models.find(m=>m.code==='pro');
+    assert.equal(models.length,3);
+    await manage('/model',{...first,provider:'ollama'},400);
+    await manage('/model',{...first,model:'deepseek/deepseek-test'},400);
+    await manage('/policy',{advisor:null,byok:true},400);
     await manage('/agent', {
       id: agent_id,
-      studio_models: [first.id, second.id],
+      studio_models: [first.id],
       integrations: ['gmail', 'drive'],
       use_cases: 'Briefs',
       instructions_public: 'Ask for the audience.',
@@ -149,7 +139,7 @@ export async function exercise({ shop, manage, pay, agent_id, call, registered, 
     assert.equal(calls, 1);
     assert.equal((await shop()).balance, 0);
     console.log(
-      'PASS independent paid MCP and Workspace, concurrent verification, top-ups, model fallback, ledger and exhaustion',
+      'PASS independent paid MCP and Workspace, concurrent verification, top-ups, tier restriction, ledger and exhaustion',
     );
     for (const provider of ['gmail', 'drive']) await manage('/plugin', { provider, enabled: true, cost: 3 });
     const connect = async (provider, code) => {

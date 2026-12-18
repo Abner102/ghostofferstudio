@@ -1,5 +1,9 @@
 # CURRENT_PROJECT_STATUS.md - Development Status Report
 
+## Workforce and native inference
+
+The [workforce report](WORKFORCE-RELEASE.md) supersedes older model and credential guidance. Treat live inference as unverified until all three provider checks succeed on the deployed service. Existing billing and MCP clients retain separate entitlements.
+
 ## Dashboard release update
 
 The [release audit](PLATFORM-RELEASE.md) supersedes the older inventory below. The two existing dashboard layouts now expose platform management, account-scoped tasks and the Workspace affiliate programme. Affiliate applications, referral credits and withdrawal review are implemented. Bank transfers are external. General legal policy management is still pending. Native inference follows paid Studio plan codes independently of VIP status. OAuth clients use their own models. Credential presence, production rollout and live provider tests are separate checks.

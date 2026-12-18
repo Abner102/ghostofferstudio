@@ -1,3 +1,4 @@
+import {requireSlot} from './workforce.js';
 import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { query, withTransaction } from '../db/pool.js';
@@ -318,6 +319,7 @@ async function read(provider, token, input = '') {
 export async function pluginTool(user, agent, steps, channel) {
   const pass = await passFor(user, channel);
   if (!pass || !pass.plan.plugin_limit) throw forbidden('An eligible service plan is required.');
+  if(channel==='workspace')await requireSlot(user,agent,pass,{query});
   if (channel === 'mcp' && !(await mcpAgents(user, pass)).some((a) => a.agent_id === agent)) throw forbidden();
   const { rows } = await query(
     `SELECT c.id,c.provider,c.label,p.cost FROM

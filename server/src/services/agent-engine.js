@@ -1,3 +1,5 @@
+import {advanceProject} from './projects.js';
+import {requireSlot,checkQueue} from './workforce.js';
 import {countExecution,passFor,mcpAgents,recoverHolds} from './studio-billing.js';
 import { config } from '../config.js';
 import { query, withTransaction } from '../db/pool.js';
@@ -74,10 +76,11 @@ async function validateAnswers(agentId, userId, client) {
   return answers;
 }
 
-export async function enqueueAgentExecution({ userId, agentId, source, task, connectionId=null, useBrain=true, conversation_id=null, idempotency_key=null, parameters={}, context="" },transaction=withTransaction) {
+export async function enqueueAgentExecution({ userId, agentId, source, task, projectId=null, connectionId=null, useBrain=true, conversation_id=null, idempotency_key=null, parameters={}, context="" },transaction=withTransaction) {
   const cleanTask = String(task || '').trim();
   if (!cleanTask || cleanTask.length > 12000) throw badRequest('Enter an instruction up to 12,000 characters.');
   return transaction(async (client) => {
+    if(source==='website')await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[userId]);
     const { rows: agentRows } = await client.query('SELECT id, status, usage_limit, live_version FROM ai_agents WHERE id = $1 FOR SHARE', [agentId]);
     const agent = agentRows[0];
     if (!agent || agent.status !== 'published') throw notFound('Agent not found.');
@@ -102,6 +105,10 @@ export async function enqueueAgentExecution({ userId, agentId, source, task, con
       if (rows[0].n >= agent.usage_limit) throw forbidden('This agent has reached its execution limit for the current billing period.');
     }
     const pass=source==='website'?await passFor(userId,'workspace',client)?await countExecution(client,userId,agentId,'workspace'):null:await countExecution(client,userId,agentId,'mcp');
+    if(source==='website'){
+      await requireSlot(userId,agentId,pass,client);
+      if(pass)await checkQueue(client,userId,pass);
+    }
     const answers = await validateAnswers(agentId, userId, client);
     if (conversation_id) {
       const {rowCount}=await client.query('UPDATE ai_conversations SET updated_at=now() WHERE id=$1 AND user_id=$2 AND agent_id=$3',[conversation_id,userId,agentId]);
@@ -114,7 +121,7 @@ export async function enqueueAgentExecution({ userId, agentId, source, task, con
     const {rows}=await client.query(`INSERT INTO ai_agent_executions
       (user_id,agent_id,subscription_id,source,request_data,conversation_id,idempotency_key,version_id,pass_id,connection_id)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,status,conversation_id`,
-      [userId,agentId,subscription.id,source,{task:cleanTask,answers,parameters,context,useBrain},conversation_id,idempotency_key,agent.live_version,pass?.id,connectionId]);
+      [userId,agentId,subscription.id,source,{task:cleanTask,answers,parameters,context,useBrain,projectId},conversation_id,idempotency_key,subscription.blueprint_version||agent.live_version,pass?.id,connectionId]);
     return rows[0];
   });
 }
@@ -181,10 +188,12 @@ export async function configureAgentForMember({ userId, agentId, answers }) {
 
 export async function activateAgentForMember(userId, agentId, active) {
   return withTransaction(async (client) => {
+    await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[userId]);
     const { rows: subs } = await client.query(`SELECT s.* FROM ai_agent_subscriptions s WHERE s.user_id = $1 AND s.agent_id = $2 AND ${activeSql} FOR UPDATE`, [userId, agentId]);
     const sub = subs[0];
     if (!sub) throw forbidden('An active subscription is required.');
     if (active) {
+      await requireSlot(userId,agentId,await passFor(userId,'workspace',client),client,true);
       const { rows: form } = await client.query(`SELECT id FROM ai_agent_questionnaires WHERE agent_id = $1 AND status = 'published'`, [agentId]);
       if (form.length) {
         const { rows: response } = await client.query('SELECT answers FROM ai_agent_responses WHERE user_id = $1 AND agent_id = $2 AND questionnaire_id = $3', [userId, agentId, form[0].id]);
@@ -192,14 +201,14 @@ export async function activateAgentForMember(userId, agentId, active) {
         await validateAnswers(agentId, userId, client);
       }
     }
-    const { rows } = await client.query(`UPDATE ai_agent_subscriptions SET execution_status = $2, updated_at = now() WHERE id = $1 RETURNING id, status, execution_status`, [sub.id, active ? 'active' : 'paused']);
+    const { rows } = await client.query(`UPDATE ai_agent_subscriptions SET execution_status = $2, blueprint_version=coalesce(blueprint_version,(SELECT live_version FROM ai_agents WHERE id=agent_id)), updated_at = now() WHERE id = $1 RETURNING id, status, execution_status`, [sub.id, active ? 'active' : 'paused']);
     return rows[0];
   });
 }
 
 export async function getAgentExecution(userId, executionId) {
   const { rows } = await query(
-    `SELECT e.id, e.conversation_id, e.agent_id, a.name AS agent_name, e.source, e.status, e.result_data, e.error_message, e.model,
+    `SELECT e.id, e.conversation_id, e.agent_id, a.name AS agent_name, e.source, e.status, e.result_data, e.error_message,
             e.input_tokens, e.output_tokens, e.created_at, e.started_at, e.finished_at
        FROM ai_agent_executions e JOIN ai_agents a ON a.id = e.agent_id WHERE e.id = $1 AND e.user_id = $2 AND ai_access_basis(e.subscription_id) IS NOT NULL`, [executionId, userId],
   );
@@ -233,6 +242,12 @@ async function claimOne() {
 }
 
 async function runOne(job) {
+  if(job.source==='website'){
+    const pass=await passFor(job.user_id,'workspace');
+    try{await requireSlot(job.user_id,job.agent_id,pass,{query})}catch{
+      await query("UPDATE ai_agent_executions SET status='cancelled',finished_at=now() WHERE id=$1 AND attempts=$2",[job.id,job.attempts]);return;
+    }
+  }
   if(job.source==='website'&&job.pass_id&&(await passFor(job.user_id,'workspace'))?.id!==job.pass_id){
     await query("UPDATE ai_agent_executions SET status='cancelled',finished_at=now() WHERE id=$1 AND attempts=$2",[job.id,job.attempts]);return;
   }
@@ -268,6 +283,7 @@ async function runOne(job) {
       await query("UPDATE ai_agent_executions SET status='cancelled',finished_at=now() WHERE id=$1 AND status='running' AND attempts=$2",[job.id,job.attempts]);
       return;
     }
+    if(job.request_data.projectId&&!authorized[0].share_brain)throw Error('Sharing revoked');
     job.request_data.useBrain &&= authorized[0].share_brain;
     const completion = await runBrain(job,agent,{...answers,interview:authorized[0].interview});
     await withTransaction(async (client) => {
@@ -305,6 +321,7 @@ export async function runAgentWorkerTick() {
   workerRunning = true;
   try {
     await recoverHolds();
+    await advanceProject(enqueueAgentExecution).catch(err=>console.error('[studio] project transition failed',err.code));
     const jobs = await Promise.all(Array.from({ length: config.ghostAi.maxConcurrentJobs }, () => claimOne()));
     const claimed = jobs.filter(Boolean);
     await Promise.all(claimed.map(runOne));

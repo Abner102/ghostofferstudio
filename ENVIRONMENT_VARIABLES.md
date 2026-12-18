@@ -2,7 +2,7 @@
 
 ## Workspace release configuration
 
-Configure secrets in the Render environment. The required provider credentials for the three hosted plans are `STUDIO_OPENROUTER_KEY` for Basic and Pro, and `STUDIO_ANTHROPIC_KEY` for Premium. An absent key leaves the model unavailable. `BASIC_MODEL_ID`, `PRO_MODEL_ID` and `PREMIUM_MODEL_ID` are optional first-migration defaults. Later changes use AI Model Management so a deployment preserves custom assignments. Model costs are editable estimates in micro USD per million tokens.
+Set both server credentials in Render. Keep them out of source control, client settings, logs and dashboard forms. See the native route settings below.
 
 `MCP_ISSUER_URL` and `PUBLIC_API_URL` should identify the public API origin. The issuer is normalized to the origin. `SCHEDULER_ENABLED` and `SCHEDULER_INTERVAL_MS` control background processing. Leave `AUTO_MIGRATE` enabled unless a deployment runs migrations separately. Keep encryption keys stable across releases.
 
@@ -71,75 +71,17 @@ This document lists all environment variables used by Ghost Offers Studio. Value
 
 ## AI PROVIDER VARIABLES
 
-### Legacy Ghost AI Provider
+### Ghost Intelligence Engine
 
-**AI_PROVIDER_TYPE**
-- **Description:** Legacy AI provider type (deprecated, use studio model gateway)
-- **Values:** `openai_compatible`, `anthropic`
-- **Status:** Legacy - Use STUDIO_* variables instead
+| Workspace tier | Provider setting | Model setting | Credential |
+| --- | --- | --- | --- |
+| Basic | BASIC_MODEL_PROVIDER | BASIC_MODEL_ID | STUDIO_OPENROUTER_KEY |
+| Pro | PRO_MODEL_PROVIDER | PRO_MODEL_ID | STUDIO_OPENROUTER_KEY |
+| Premium | PREMIUM_MODEL_PROVIDER | PREMIUM_MODEL_ID | STUDIO_ANTHROPIC_KEY |
 
-**AI_PROVIDER_BASE_URL**
-- **Description:** Legacy provider base URL
-- **Format:** `https://api.openai.com/v1`
-- **Status:** Legacy - Use STUDIO_* variables instead
+The three permitted routes are Qwen and DeepSeek through OpenRouter, and Claude Sonnet through Anthropic. The server validates the provider and model family. The migration applies the configured model IDs on first adoption and when an environment ID changes. Subsequent edits made in AI Model Management survive restarts while the configured ID is unchanged. Verify the ID and prices after switching variants. Legacy provider variables have no effect. Credential encryption remains required for plugins.
 
-**AI_PROVIDER_API_KEY**
-- **Description:** Legacy provider API key
-- **Status:** Legacy - Use STUDIO_* variables instead
-
-**AI_PROVIDER_MODEL**
-- **Description:** Legacy model identifier
-- **Status:** Legacy - Use STUDIO_* variables instead
-
-### Studio Model Gateway
-
-**STUDIO_OPENAI_KEY**
-- **Description:** OpenAI API key for studio model gateway
-- **Source:** OpenAI Dashboard > API Keys
-- **Security:** SECRET - Never expose in frontend
-
-**STUDIO_ANTHROPIC_KEY**
-- **Description:** Anthropic API key for studio model gateway
-- **Source:** Anthropic Dashboard > API Keys
-- **Security:** SECRET - Never expose in frontend
-
-**STUDIO_GEMINI_KEY**
-- **Description:** Google Gemini API key for studio model gateway
-- **Source:** Google Cloud Console > API Keys
-- **Security:** SECRET - Never expose in frontend
-
-**STUDIO_OPENROUTER_KEY**
-- **Description:** OpenRouter API key for studio model gateway
-- **Source:** OpenRouter Dashboard > Keys
-- **Security:** SECRET - Never expose in frontend
-
-**STUDIO_GROQ_KEY**
-- **Description:** Groq API key for studio model gateway
-- **Source:** Groq Dashboard > API Keys
-- **Security:** SECRET - Never expose in frontend
-
-**STUDIO_TOGETHER_KEY**
-- **Description:** Together AI API key for studio model gateway
-- **Source:** Together AI Dashboard > API Keys
-- **Security:** SECRET - Never expose in frontend
-
-**STUDIO_OLLAMA_URL**
-- **Description:** Ollama server URL for self-hosted models
-- **Format:** `http://localhost:11434` or remote URL
-- **Security:** Public (if local) or SECRET (if remote)
-
-**STUDIO_OLLAMA_KEY**
-- **Description:** Optional Ollama API key
-- **Security:** SECRET - Never expose in frontend
-
-**STUDIO_COMPATIBLE_URL**
-- **Description:** OpenAI-compatible endpoint URL
-- **Format:** `https://api.example.com/v1`
-- **Security:** Public
-
-**STUDIO_OPENAI_COMPATIBLE_KEY**
-- **Description:** OpenAI-compatible endpoint API key
-- **Security:** SECRET - Never expose in frontend
+Run `node server/scripts/test-native-models.js` for billable, synthetic tool checks against local server settings. Run `node server/scripts/verify-release.js` to check the deployed revision and three stored tool checks. A missing key or failed check prevents release verification. Super Admin can repeat a billable test from AI Model Management.
 
 ### AI Execution Configuration
 
@@ -164,16 +106,6 @@ This document lists all environment variables used by Ghost Offers Studio. Value
 - **Description:** Maximum concurrent agent executions
 - **Default:** `2`
 - **Purpose:** Resource management
-
-**AI_INPUT_COST_PER_MILLION_MICROUSD**
-- **Description:** Input token cost in micro-USD per million tokens
-- **Default:** `0` (use model-specific costs)
-- **Purpose:** Cost accounting override
-
-**AI_OUTPUT_COST_PER_MILLION_MICROUSD**
-- **Description:** Output token cost in micro-USD per million tokens
-- **Default:** `0` (use model-specific costs)
-- **Purpose:** Cost accounting override
 
 ## MCP OAUTH VARIABLES
 

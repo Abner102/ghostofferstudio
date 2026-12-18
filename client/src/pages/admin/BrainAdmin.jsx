@@ -19,7 +19,7 @@ export default function BrainAdmin({ agents, refresh }) {
     if (
       !input.length ||
       !confirm(
-        'Import these agents? Existing slugs will switch to the new revision immediately. New listings start as drafts.',
+        'Import these agents? New activations use the latest revision. Existing versioned employees stay pinned. New listings start as drafts.',
       )
     )
       return;
@@ -44,8 +44,9 @@ export default function BrainAdmin({ agents, refresh }) {
       <section className="card space-y-3 p-5">
         <h2 className="text-lg font-bold">Import agent folders</h2>
         <p className="max-w-3xl text-sm text-slate-600">
-          Include agent.json and instructions.md in each agent folder. Use skills, workflows and knowledge subfolders.
-          Scripts are stored only. Up to 200 files and 5 MiB per import.
+          Include agent.json or manifest.json with instructions.md or system_prompt.txt. PDF, DOCX and XLSX references
+          are extracted as private text. Use skills, workflows and knowledge subfolders. Scripts are stored only. Up to
+          200 files and 5 MiB per import.
         </p>
         <div className="flex flex-wrap gap-2">
           <label className={button}>
@@ -122,6 +123,7 @@ function Versions({ agent, refresh }) {
       })
       .catch((e) => toast(e.message, 'error'));
   }, [agent]);
+  const [preview, setPreview] = useState(null);
   const version = versions.find((v) => v.id === current);
   const other = versions.find((v) => v.id === compare);
   if (!version) return <p className="text-sm">No imported package selected.</p>;
@@ -183,6 +185,79 @@ function Versions({ agent, refresh }) {
           </button>
         )}
       </div>
+      <form
+        className="space-y-2"
+        key={current}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!confirm('Test with sample data only? AI previews use billable credits.')) return;
+          wait(true);
+          try {
+            setPreview({
+              ...(await request(
+                '/versions/' + current + '/preview',
+                Object.fromEntries(new FormData(e.currentTarget)),
+              )),
+              current,
+            });
+          } catch (err) {
+            toast(err.message, 'error');
+          } finally {
+            wait(false);
+          }
+        }}
+      >
+        <label>
+          Blueprint test
+          <textarea
+            name="task"
+            className="input"
+            required
+            maxLength={3000}
+            placeholder="Sample task without private customer data"
+          />
+        </label>
+        <select aria-label="Test intelligence tier" className="input" name="tier">
+          {['basic', 'pro', 'premium'].map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+        <button disabled={busy} className={button}>
+          Preview revision
+        </button>
+        {preview?.current === current && (
+          <p className="whitespace-pre-wrap break-words">
+            {preview.mode} · {preview.text}
+          </p>
+        )}
+      </form>
+      {version.active && Number(version.previous_instances) > 0 && (
+        <button
+          type="button"
+          className={button}
+          disabled={busy}
+          onClick={async () => {
+            if (
+              !confirm(
+                'Update compatible idle employees to this published revision? Changes to integration requirements or onboarding are skipped.',
+              )
+            )
+              return;
+            wait(true);
+            try {
+              const r = await request('/versions/' + current + '/migrate', {});
+              toast(r.updated + ' employees updated');
+              await refresh();
+            } catch (e) {
+              toast(e.message, 'error');
+            } finally {
+              wait(false);
+            }
+          }}
+        >
+          Review update for {version.previous_instances} earlier instances
+        </button>
+      )}
       <div className="max-h-80 divide-y overflow-auto rounded-xl border">
         {files.map((f) => {
           const prev = other?.files.find((x) => x.path === f.path);

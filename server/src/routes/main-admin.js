@@ -89,7 +89,7 @@ const views = {
     "SELECT reference,amount,coalesce(plan->'options'->>'currency','NGN') AS currency,paid_at FROM studio_invoices WHERE status='paid' AND refund_status IS NULL ORDER BY paid_at DESC",
   'ai.usage':
     'SELECT source,sum(input_tokens) AS input_tokens,sum(output_tokens) AS output_tokens FROM ai_agent_executions GROUP BY source',
-  'ai.models': 'SELECT label,healthy,checked_at,enabled FROM studio_models',
+  'ai.models': 'SELECT t.code AS level,m.healthy,m.checked_at,m.enabled FROM studio_models m JOIN studio_tier_models t ON t.model_id=m.id',
   'ai.errors':
     "SELECT agent_id,error_message,finished_at FROM ai_agent_executions WHERE status='failed' ORDER BY finished_at DESC",
   'ai.reports': 'SELECT operation,outcome,count(*) AS events FROM ai_events GROUP BY operation,outcome',
