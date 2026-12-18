@@ -24,7 +24,10 @@ Object.assign(process.env, {
   SCHEDULER_ENABLED: 'false',
 });
 const { pool, query } = await import('../src/db/pool.js');
-const { migrate } = await import('../src/db/migrate.js');
+const { migrate, retryableMigrationError } = await import('../src/db/migrate.js');
+assert.equal(retryableMigrationError({ code: '40P01' }), true, 'deadlocks retry after rollback');
+assert.equal(retryableMigrationError({ code: '55P03' }), true, 'lock timeouts retry after rollback');
+assert.equal(retryableMigrationError({ code: '23505' }), false, 'other database errors are not retried');
 const { createApp } = await import('../src/app.js');
 const { signToken } = await import('../src/middleware/auth.js');
 const { indexDocument } = await import('../src/services/business-brain.js');

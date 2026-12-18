@@ -15,20 +15,20 @@ import {
 import { config, VVIP_PRICE_KOBO } from '../config.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+export const retryableMigrationError = (err) => ['40P01', '55P03'].includes(err?.code);
 
 export async function migrate({ log = console.log, retry = 0 } = {}) {
   const sql = await readFile(path.join(here, 'schema.sql'), 'utf8');
   const client = await pool.connect();
-  let retryDeadlock = false;
+  let retryMigration = false;
   try {
     await client.query('BEGIN');
     // Multiple app instances can start against the same database during a deploy. Serialize
     // their schema and default-data migrations to avoid DDL lock-order deadlocks.
     await client.query('SELECT pg_advisory_xact_lock(731946205)');
-    // Safety for deploys on a shared database: wait at most 60s for a table lock (then fail with a clear
-    // message instead of the 2-minute statement timeout), and if this process dies mid-migration the
-    // database ends the abandoned transaction after 60s, so it can never keep tables locked.
-    await client.query("SET LOCAL lock_timeout = '60s'");
+    // A rolling deploy can overlap old app queries that hold locks in a different order. Do not wait
+    // while holding earlier DDL locks: roll back quickly and retry the whole migration instead.
+    await client.query("SET LOCAL lock_timeout = '750ms'");
     await client.query("SET LOCAL idle_in_transaction_session_timeout = '60s'");
     await client.query(sql);
     await client.query(await readFile(path.join(here, 'platform.sql'), 'utf8'));
@@ -138,17 +138,17 @@ export async function migrate({ log = console.log, retry = 0 } = {}) {
     log('[migrate] schema and defaults are up to date');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
-    if (err.code === '40P01' && retry < 4) {
-      retryDeadlock = true;
-      log(`[migrate] database deadlock; retrying the rolled-back migration (${retry + 1}/4)`);
+    if (retryableMigrationError(err) && retry < 10) {
+      retryMigration = true;
+      log(`[migrate] database lock contention (${err.code}); retrying the rolled-back migration (${retry + 1}/10)`);
     } else {
       throw err;
     }
   } finally {
     client.release();
   }
-  if (retryDeadlock) {
-    const backoff = 500 * 2 ** retry + Math.floor(Math.random() * 250);
+  if (retryMigration) {
+    const backoff = Math.min(500 * 2 ** retry, 5000) + Math.floor(Math.random() * 250);
     await new Promise((resolve) => setTimeout(resolve, backoff));
     return migrate({ log, retry: retry + 1 });
   }

@@ -2,7 +2,7 @@
 
 ## Deployment migration deadlock recovery
 
-- Retry the complete rolled-back schema migration up to four times when PostgreSQL reports a deadlock, with short exponential backoff. Other migration errors still fail immediately.
+- Avoid long lock waits during rolling deploys, then retry the complete rolled-back migration up to ten times for PostgreSQL deadlocks and lock timeouts with capped backoff. Other migration errors still fail immediately.
 
 ## Customer Workspace chat
 

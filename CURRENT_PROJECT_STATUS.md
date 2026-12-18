@@ -463,7 +463,7 @@ This document provides a comprehensive status report of the Ghost Offers Studio 
 **Features:**
 - Automatic migration on startup
 - Advisory lock for concurrent migrations
-- Bounded retry after PostgreSQL deadlock during rolling deploys
+- Short DDL lock timeout and bounded retry on deadlocks or lock contention during rolling deploys
 - Transaction-based with rollback
 - Safe to run repeatedly
 

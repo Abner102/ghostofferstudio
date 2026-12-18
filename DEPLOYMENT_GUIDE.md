@@ -349,7 +349,7 @@ Update Paystack dashboard to use your Vercel URL for redirects.
 4. Clear advisory lock if stuck
 5. Manually run migration: `npm run migrate`
 
-PostgreSQL deadlocks (`40P01`) during startup are retried after rollback up to four times. Other migration errors still stop startup and require investigation.
+During rolling deploys, migrations wait no more than 750 ms for an individual table lock, then roll back and retry deadlocks (`40P01`) or lock timeouts (`55P03`) up to ten times with capped backoff. Other migration errors still stop startup and require investigation.
 
 ### Frontend Issues
 
