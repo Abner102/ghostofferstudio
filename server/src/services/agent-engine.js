@@ -233,7 +233,7 @@ export async function cancelAgentExecution(userId, executionId) {
   return rows[0];
 }
 
-async function claimOne() {
+async function claimJobs(limit) {
   return withTransaction(async (client) => {
     await client.query(`UPDATE ai_agent_executions SET partial_reply=NULL,status = 'queued', started_at = NULL WHERE status = 'running' AND started_at < now() - interval '4 minutes' AND attempts < 2`);
     await client.query(`UPDATE ai_agent_executions SET partial_reply=NULL,status='failed', error_message='The worker stopped during execution. Please retry.', finished_at=now()
@@ -241,12 +241,14 @@ async function claimOne() {
     await client.query(`UPDATE ai_agent_executions SET partial_reply=NULL,status='cancelled', error_message='Queued task expired.', finished_at=now() WHERE status='queued' AND expires_at <= now()`);
     await client.query(`UPDATE ai_agent_executions e SET partial_reply=NULL,status='cancelled', error_message='Subscription is no longer active.', finished_at=now()
       WHERE e.status='queued' AND NOT EXISTS (SELECT 1 FROM ai_agent_subscriptions s WHERE s.id=e.subscription_id AND ${activeSql} AND s.user_id=e.user_id AND s.agent_id=e.agent_id AND s.execution_status='active')`);
-    const { rows } = await client.query(`SELECT e.id FROM ai_agent_executions e JOIN ai_agent_subscriptions s ON s.id=e.subscription_id
+    const { rows } = await client.query(`WITH selected AS (
+      SELECT e.id FROM ai_agent_executions e JOIN ai_agent_subscriptions s ON s.id=e.subscription_id
       WHERE e.status = 'queued' AND e.expires_at > now() AND ${activeSql} AND s.user_id=e.user_id AND s.agent_id=e.agent_id AND s.execution_status='active'
-      ORDER BY EXISTS (SELECT 1 FROM studio_passes p WHERE p.user_id=e.user_id AND p.kind='workspace' AND p.starts<=now() AND p.ends>now() AND p.stopped_at IS NULL AND p.plan->'options'->>'priority'='true') DESC,e.queued_at FOR UPDATE OF e SKIP LOCKED LIMIT 1`);
-    if (!rows.length) return null;
-    const { rows: claimed } = await client.query(`UPDATE ai_agent_executions SET status = 'running', attempts = attempts + 1, started_at = now() WHERE id = $1 RETURNING *`, [rows[0].id]);
-    return claimed[0];
+      ORDER BY EXISTS (SELECT 1 FROM studio_passes p WHERE p.user_id=e.user_id AND p.kind='workspace' AND p.starts<=now() AND p.ends>now() AND p.stopped_at IS NULL AND p.plan->'options'->>'priority'='true') DESC,e.queued_at
+      FOR UPDATE OF e SKIP LOCKED LIMIT $1
+    ) UPDATE ai_agent_executions e SET status='running',attempts=e.attempts+1,started_at=now()
+      FROM selected WHERE e.id=selected.id RETURNING e.*`, [limit]);
+    return rows;
   });
 }
 
@@ -329,12 +331,19 @@ export async function runAgentWorkerTick() {
   if (workerRunning) return 0;
   workerRunning = true;
   try {
-    await recoverHolds();
-    await advanceProject(enqueueAgentExecution).catch(err=>console.error('[studio] project transition failed',err.code));
-    const jobs = await Promise.all(Array.from({ length: config.ghostAi.maxConcurrentJobs }, () => claimOne()));
-    const claimed = jobs.filter(Boolean);
-    await Promise.all(claimed.map(runOne));
-    return claimed.length;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await recoverHolds();
+        await advanceProject(enqueueAgentExecution).catch(err=>console.error('[studio] project transition failed',err.code));
+        const claimed = await claimJobs(config.ghostAi.maxConcurrentJobs);
+        await Promise.all(claimed.map(runOne));
+        return claimed.length;
+      } catch (err) {
+        if (!['40P01', '55P03'].includes(err?.code) || attempt >= 3) throw err;
+        console.warn(`[ghost-ai] worker tick lock contention (${err.code}); retrying (${attempt + 1}/3)`);
+        await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt + Math.floor(Math.random() * 100)));
+      }
+    }
   } finally { workerRunning = false; }
 }
 

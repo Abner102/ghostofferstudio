@@ -523,7 +523,7 @@ Legal and policy management is planned but not yet implemented. Requirements inc
 
 ### Database
 
-- Connection pooling (max 10 connections)
+- Connection pooling (max 5 connections per app process; configurable with `DATABASE_POOL_MAX` but hard-capped at 5 for Supabase Session pooler headroom)
 - Idle connection timeout (5 minutes)
 - TCP keep-alive
 - Advisory locks for migrations

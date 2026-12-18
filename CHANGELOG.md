@@ -9,6 +9,11 @@
 
 - Avoid long lock waits during rolling deploys, then retry the complete rolled-back migration up to ten times for PostgreSQL deadlocks and lock timeouts with capped backoff. Other migration errors still fail immediately.
 
+## Agent worker lock contention and database connections
+
+- Consolidate stale execution cleanup and queued job claims into one transaction per worker tick, claiming up to the configured concurrency with `SKIP LOCKED`.
+- Retry bounded worker tick deadlocks and lock timeouts with jittered backoff, and cap each app process's PostgreSQL pool at five connections to preserve Supabase Session pooler headroom during Render deploy overlap.
+
 ## Customer Workspace chat
 
 - Added authenticated chat streams, conversation search and lifecycle controls, Markdown, browser dictation and document selection.

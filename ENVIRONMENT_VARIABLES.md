@@ -30,6 +30,11 @@ This document lists all environment variables used by Ghost Offers Studio. Value
 - **Values:** `true` (default), `false`
 - **Recommendation:** Always `true` in production
 
+**DATABASE_POOL_MAX**
+- **Description:** Maximum PostgreSQL connections in this server process
+- **Default:** `5`; the application clamps this value to a maximum of `5` to leave room under the Supabase Session pooler connection limit during overlapping deployments
+- **Purpose:** Reduce connection exhaustion and lock contention when Render runs multiple instances
+
 ### Authentication
 
 **JWT_SECRET**
