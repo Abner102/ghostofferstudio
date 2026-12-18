@@ -23,6 +23,7 @@ import {
   passFor,
   addSelection,
   refundStudio,
+  provisionSuperAdminAgents,
 } from '../services/studio-billing.js';
 import { catalog, begin, finish, permissions, plugins } from '../services/studio-plugins.js';
 import { analyze, metrics } from '../services/studio-advisor.js';
@@ -64,6 +65,7 @@ studio.get(
   '/',
   ah(async (req, res) => {
     const user = req.user.id;
+    const superAdminWorkspace = await provisionSuperAdminAgents(user);
     const info = await storefront(user);
     const remote = await passFor(user, 'mcp');
     const enabled = await enabledProviders();
@@ -110,7 +112,15 @@ studio.get(
       ),
       workforce: await workforce(user, active),
       plans: info.plans.map(publicPlan),
-      passes: info.passes.map((p) => ({ ...p, plan: publicPlan(p.plan) })),
+      passes: [
+        ...info.passes.map((p) => ({ ...p, plan: publicPlan(p.plan) })),
+        ...(superAdminWorkspace && active?.is_admin_access
+          ? [{ id: 'admin-workspace', kind: 'workspace', active: true, admin_access: true,
+              starts: active.starts, ends: active.ends, requests: 0, executions: 0, remote_executions: 0,
+              collaborations: 0, selected: agents.map((a) => a.agent_id), plan: publicPlan(active.plan) }]
+          : []),
+      ],
+      adminWorkspace: !!active?.is_admin_access,
       authorizedAgents: remote ? (await mcpAgents(user, remote)).map((a) => a.agent_id) : [],
       assigned: assigned
         ? {

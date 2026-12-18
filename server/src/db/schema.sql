@@ -1036,6 +1036,7 @@ ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS included_tier TEXT REFERENCES mem
 ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS plan_only BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE ai_agent_subscriptions ADD COLUMN IF NOT EXISTS plan_assignment BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE ai_agent_subscriptions ADD COLUMN IF NOT EXISTS payment_id UUID REFERENCES agent_billing_records(id) ON DELETE SET NULL;
+ALTER TABLE ai_agent_subscriptions ADD COLUMN IF NOT EXISTS workspace_admin_access BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE agent_billing_records ADD COLUMN IF NOT EXISTS checkout_period TEXT;
 CREATE INDEX IF NOT EXISTS agent_billing_subscription_idx ON agent_billing_records(subscription_id,paid_at DESC);
 
@@ -1050,9 +1051,11 @@ CREATE OR REPLACE FUNCTION ai_direct_access(subscription UUID) RETURNS TEXT
 LANGUAGE sql STABLE AS $access$
   SELECT CASE
     WHEN NOT u.is_active OR a.status<>'published' THEN NULL
+    WHEN s.workspace_admin_access AND u.role='super_admin' AND s.status IN ('active','trialing')
+      AND (s.current_period_end IS NULL OR s.current_period_end>now()) THEN 'grant'
     WHEN NOT s.plan_assignment AND s.status IN ('active','trialing')
       AND (s.current_period_end IS NULL OR s.current_period_end>now())
-      AND s.provider='admin' THEN 'grant'
+      AND s.provider='admin' AND NOT s.workspace_admin_access THEN 'grant'
     WHEN NOT s.plan_assignment AND s.status='active'
       AND (s.current_period_end IS NULL OR s.current_period_end>now())
       AND s.price_minor>0 AND b.status='paid' AND b.paid_at IS NOT NULL AND b.verified_via IS NOT NULL

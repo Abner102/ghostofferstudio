@@ -14,6 +14,11 @@
 - Consolidate stale execution cleanup and queued job claims into one transaction per worker tick, claiming up to the configured concurrency with `SKIP LOCKED`.
 - Retry bounded worker tick deadlocks and lock timeouts with jittered backoff, and cap each app process's PostgreSQL pool at five connections to preserve Supabase Session pooler headroom during Render deploy overlap.
 
+## Super Admin AI Workspace access
+
+- Add a direct AI Workspace link to Super Admin navigation and provide role-checked Workspace access without a paid Workspace pass or customer token balance.
+- Grant published agents to the Super Admin's isolated account, retain model usage and cost tracking, and allow admin Workspace projects without a subscription pass. Customer entitlement enforcement is unchanged.
+
 ## Customer Workspace chat
 
 - Added authenticated chat streams, conversation search and lifecycle controls, Markdown, browser dictation and document selection.

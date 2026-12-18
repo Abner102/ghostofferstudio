@@ -6,13 +6,33 @@ import { badRequest, conflict, forbidden, notFound, HttpError } from '../utils/h
 
 const db = { query };
 export const currentPass = 'starts<=now() AND ends>now() AND stopped_at IS NULL';
+export const adminWorkspacePlan = Object.freeze({
+  code: 'premium', kind: 'workspace', name: 'Super Admin Workspace', price: 0,
+  tokens: 0, enabled: true, agent_limit: 1000, plugin_limit: 1000,
+  request_limit: 1000000000, execution_limit: 1000000000, rpm: 1000000,
+  premium: true, options: { intelligence: 'premium', concurrent: 3, collaborations: 1000000000,
+    team_size: 10, storage: 1000000, support: 'Admin', features: 'Administrative Workspace access' },
+});
+export async function provisionSuperAdminAgents(user, client = db) {
+  const { rowCount } = await client.query("SELECT 1 FROM users WHERE id=$1 AND role='super_admin' AND is_active", [user]);
+  if (!rowCount) return false;
+  await client.query(`INSERT INTO ai_agent_subscriptions
+    (user_id,agent_id,status,execution_status,billing_period,provider,price_minor,currency,plan_assignment,workspace_admin_access,current_period_start)
+    SELECT $1,a.id,'active',CASE WHEN EXISTS(SELECT FROM ai_agent_questionnaires q WHERE q.agent_id=a.id AND q.status='published')
+      THEN 'needs_setup' ELSE 'active' END,'one_time','admin',0,a.currency,false,true,now()
+    FROM ai_agents a WHERE a.status='published' ON CONFLICT(user_id,agent_id) DO NOTHING`, [user]);
+  return true;
+}
 export async function passFor(user, kind, client = db, lock = false) {
   const { rows } = await client.query(
     `SELECT * FROM studio_passes WHERE user_id=$1 AND (kind=$2 OR ($2='mcp' AND kind='workspace' AND plan->'options'->>'include_mcp'='true')) AND ${currentPass}
     ORDER BY (kind=$2) DESC,starts DESC LIMIT 1 ${lock ? 'FOR UPDATE' : ''}`,
     [user, kind],
   );
-  return rows[0];
+  if (rows[0]) return rows[0];
+  if (kind !== 'workspace' || !(await provisionSuperAdminAgents(user, client))) return undefined;
+  return { id: null, user_id: user, kind: 'workspace', starts: new Date(), ends: new Date('9999-12-31T23:59:59.999Z'),
+    requests: 0, executions: 0, collaborations: 0, is_admin_access: true, plan: adminWorkspacePlan };
 }
 export async function balance(user, client = db) {
   return (
@@ -327,6 +347,7 @@ export async function mcpAgents(user, pass, client = db) {
 export async function countExecution(client, user, agent, kind) {
   const pass = await passFor(user, kind, client, true);
   if (!pass) throw forbidden('An active ' + kind + ' subscription is required.');
+  if (pass.is_admin_access) return pass;
   if (kind === 'mcp' && !(await mcpAgents(user, pass, client)).some((a) => a.agent_id === agent))
     throw forbidden('Agent unavailable on this MCP plan.');
   if (kind === 'workspace') {
@@ -353,13 +374,14 @@ export async function reserve(job, amount, turn = 0) {
     const {
       rows: [task],
     } = await client.query(
-      `SELECT e.pass_id FROM ai_agent_executions e JOIN ai_agent_subscriptions s ON s.id=e.subscription_id
-       JOIN users u ON u.id=e.user_id WHERE e.id=$1 AND e.status='running' AND e.attempts=$2 AND e.user_id=$3 AND e.pass_id=$4
+      `SELECT e.pass_id,u.role FROM ai_agent_executions e JOIN ai_agent_subscriptions s ON s.id=e.subscription_id
+       JOIN users u ON u.id=e.user_id WHERE e.id=$1 AND e.status='running' AND e.attempts=$2 AND e.user_id=$3 AND e.pass_id IS NOT DISTINCT FROM $4
        AND e.source='website' AND u.is_active AND ai_access_basis(s.id) IS NOT NULL AND s.execution_status='active'
        AND (NOT $5 OR s.share_brain) FOR UPDATE OF e`,
       [job.id, job.attempts, job.user_id, job.pass_id, !!job.request_data.useBrain],
     );
     if (!task) throw conflict('Job no longer running.');
+    if (task.pass_id == null && task.role === 'super_admin') return;
     if (
       task.pass_id &&
       !(

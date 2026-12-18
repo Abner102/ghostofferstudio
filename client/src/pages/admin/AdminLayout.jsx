@@ -50,6 +50,7 @@ const GROUPS = [
     'Command',
     [
       ['/admin', 'Command Centre', BarChart3, true],
+      ['/dashboard/ai/workspace', 'AI Workspace', Bot],
       ['/admin/members', 'Customers', Users, true],
       ['/admin/ghost-ai?view=brain', 'AI Agent Repository', FolderTree],
       ['/admin/ghost-ai', 'Agent Marketplace', Bot, true],

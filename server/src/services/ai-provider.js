@@ -150,7 +150,7 @@ export async function executeWithModelProvider({ job, agent, task, setup, tool, 
       'Use get_agent_context with your external assistant. Authorize a model in your external client for reasoning.',
     );
   const pass = await passFor(job.user_id, 'workspace');
-  if (!pass || pass.id !== job.pass_id) throw fail('Activate a Workspace plan to use Ghost Intelligence.');
+  if (!pass || (pass.id !== job.pass_id && !pass.is_admin_access)) throw fail('Activate a Workspace plan to use Ghost Intelligence.');
   const model = await workspaceModel(pass);
   if (!model?.enabled || !modelCredentials(model)) throw fail('Ghost Intelligence is unavailable. Contact support.');
   const system =

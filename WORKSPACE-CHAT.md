@@ -2,6 +2,8 @@
 
 Open **AI Workspace** in the customer dashboard. Pick an activated assistant, select a thread or start a new chat, and send a message. The conversation URL includes the agent and conversation identifiers for reload. Authentication still uses the member session. Search looks across titles, prompts and answers for the selected agent.
 
+Super Admins can open the same Workspace from **AI Workspace** in the admin navigation. Backend role checks grant them a private administrative Workspace and access records for published agents without a paid Workspace pass or customer token balance. Calls still use configured Ghost Intelligence models and are included in platform usage and cost records. Customer accounts continue to require their own subscriptions, agent entitlements and credits.
+
 ## How requests run
 
 - The chat routes live under `/api/member/studio/chat`. The existing execution queue validates user ownership, published subscription, activation, plan slots, concurrency and credit availability. A request UUID deduplicates retries. A project reserves the conversation until the coordinator finishes or the customer stops it.

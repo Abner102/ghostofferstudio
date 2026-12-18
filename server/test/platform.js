@@ -129,6 +129,23 @@ export async function testPlatform({ base, query, call, admin, alice, bob, agent
     const basic = models.find((m) => m.code === 'basic');
     await owner('models/tier-assignments/pro', { modelId: basic.id }, 400, 'PUT');
     await owner('models/tier-assignments/basic', { modelId: basic.id }, 200, 'PUT');
+    const adminStudio = await call(admin.token, '/api/member/studio');
+    assert.equal(adminStudio.adminWorkspace, true);
+    assert.ok(adminStudio.passes.some((p) => p.admin_access && p.active));
+    assert.ok(adminStudio.workforce.roster.some((a) => a.id === agent_id && a.enabled));
+    assert.equal((await query("SELECT count(*) n FROM studio_passes WHERE user_id=$1 AND kind='workspace'", [admin.id])).rows[0].n, 0);
+    const adminJob = await call(admin.token, '/api/member/studio/chat/send', {
+      agent: agent_id, task: 'Write a Super Admin workspace test', request_key: randomUUID(),
+    }, 202);
+    await runAgentWorkerTick();
+    assert.equal((await query('SELECT status FROM ai_agent_executions WHERE id=$1', [adminJob.id])).rows[0].status, 'succeeded');
+    assert.equal((await query("SELECT count(*) n FROM studio_ledger WHERE user_id=$1 AND execution_id=$2 AND reason='hold'", [admin.id, adminJob.id])).rows[0].n, 0);
+    const adminModelUsage = (await query('SELECT count(*) n,sum(cost) cost FROM studio_model_calls WHERE execution_id=$1 AND user_id=$2', [adminJob.id, admin.id])).rows[0];
+    assert.ok(adminModelUsage.n > 0 && adminModelUsage.cost > 0);
+    await query("UPDATE users SET role='member' WHERE id=$1", [admin.id]);
+    assert.notEqual((await query('SELECT ai_access_basis(id) basis FROM ai_agent_subscriptions WHERE user_id=$1 AND agent_id=$2', [admin.id, agent_id])).rows[0].basis, 'grant');
+    await query("UPDATE users SET role='super_admin' WHERE id=$1", [admin.id]);
+    console.log('PASS Super Admin Workspace access and agent execution without a Workspace subscription or customer credits');
     const {
       rows: [pass],
     } = await query(

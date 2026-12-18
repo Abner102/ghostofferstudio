@@ -28,7 +28,7 @@ export function Summary({ data }) {
         [
           Wallet,
           'Workspace tokens',
-          num(data.balance),
+          data.adminWorkspace ? 'Admin access' : num(data.balance),
           data.assigned
             ? data.assigned.label + ' · ' + (data.assigned.ready ? 'Ready' : 'Setup required')
             : workspace?.plan.name || 'See plans',
@@ -83,6 +83,7 @@ function Plans({ data, act, busy, verify }) {
             <strong>
               {p.plan.name} · {p.active ? 'Active' : p.grace_until ? 'Grace period' : 'Scheduled'}
             </strong>
+            {p.admin_access && <p className="mt-2">Super Admin access works without a Workspace subscription or customer credits. AI model usage is still recorded by the platform.</p>}
             <p>
               {money(p.plan.price, p.plan.options?.currency)} · {p.plan.period || 'trial'} ·{' '}
               {p.cancelled_at ? 'Cancelled at term end' : 'Manual renewal'}
@@ -115,7 +116,7 @@ function Plans({ data, act, busy, verify }) {
                     ))}
               </div>
             )}
-            {p.active && !p.cancelled_at && (
+            {p.active && !p.cancelled_at && !p.admin_access && (
               <button
                 disabled={busy}
                 className={btn}
@@ -174,6 +175,7 @@ function Plans({ data, act, busy, verify }) {
         </button>
       </div>
       {['workspace', 'mcp', 'topup'].map((kind) => {
+        if (data.adminWorkspace && kind === 'workspace') return null;
         const offers = data.plans.filter((p) => p.kind === kind && (!annual || kind === 'topup' || p.annual_total));
         return (
           <section key={kind} className="space-y-3">

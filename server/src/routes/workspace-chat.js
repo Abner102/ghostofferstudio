@@ -206,8 +206,8 @@ router.get(
     WHERE e.user_id=$1 AND e.id=$2 AND u.is_active AND s.user_id=u.id AND ai_access_basis(s.id) IS NOT NULL
     AND e.source='website' AND e.conversation_id IS NOT NULL AND s.execution_status='active'
     AND (e.request_data->>'useBrain' IS DISTINCT FROM 'true' OR s.share_brain)
-    AND EXISTS(SELECT FROM studio_passes p WHERE p.id=e.pass_id AND p.user_id=e.user_id
-      AND p.starts<=now() AND p.ends>now() AND p.stopped_at IS NULL)`,
+    AND ((u.role='super_admin' AND e.pass_id IS NULL) OR EXISTS(SELECT FROM studio_passes p WHERE p.id=e.pass_id AND p.user_id=e.user_id
+      AND p.starts<=now() AND p.ends>now() AND p.stopped_at IS NULL))`,
         args,
       );
       if (!record) {

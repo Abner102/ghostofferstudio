@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS studio_projects(
  execution_id uuid, results jsonb NOT NULL DEFAULT '[]', issue text, document_id uuid, email_status text,
  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- Super Admin Workspace access is role based and does not create a paid pass.
+ALTER TABLE studio_projects ALTER COLUMN pass_id DROP NOT NULL;
 ALTER TABLE studio_projects ENABLE ROW LEVEL SECURITY;
 CREATE INDEX IF NOT EXISTS studio_project_owner ON studio_projects(user_id, created_at);
 CREATE INDEX IF NOT EXISTS studio_project_pending ON studio_projects(updated_at) WHERE state='running';

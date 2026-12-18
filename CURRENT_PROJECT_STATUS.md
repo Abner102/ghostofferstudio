@@ -4,6 +4,8 @@
 
 The [chat implementation and verification guide](WORKSPACE-CHAT.md) covers the customer interface, worker, conversation storage, approvals and deployment checks. Local testing uses provider and delivery fixtures. Production readiness requires separate live checks of the three model connections, worker, scheduler and email delivery.
 
+Super Admins can open a role-based Workspace from the admin navigation without a paid Workspace pass or customer token balance. Published agents are granted to the Super Admin account using isolated admin access records; model calls remain subject to configured gateway capacity and are usage-metered. Customer entitlements are unchanged.
+
 ## Super Admin Agent Setup Centre
 
 The Agent Repository accepts native folder selections and ZIP packages for structured Ghost Intelligence analysis. Setup analysis selects the highest-priority enabled model with configured server credentials across the native tiers. Super Admin can review detected responsibilities, workflows, onboarding, integrations, permissions, files and warnings, save an approved private draft, run sandbox previews, check provider configuration, and explicitly publish an agent. Uploaded scripts are never executed. Integration configuration checks do not establish customer OAuth access or perform live external actions.
