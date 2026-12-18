@@ -1,0 +1,308 @@
+import { Router } from 'express';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { query, withTransaction } from '../db/pool.js';
+import { ah, badRequest, forbidden, notFound, parse } from '../utils/http.js';
+import { enqueueAgentExecution, cancelAgentExecution } from '../services/agent-engine.js';
+import { passFor } from '../services/studio-billing.js';
+import { requireSlot } from '../services/workforce.js';
+import { pluginTool } from '../services/studio-plugins.js';
+import { startProject } from '../services/projects.js';
+import { sendEmail } from '../services/email.js';
+import { audit } from '../services/audit.js';
+
+const router = Router(),
+  id = z.string().uuid(),
+  offset = z.coerce.number().int().min(0).max(100000).default(0);
+const one = async (sql, values, db = { query }) => {
+  const record = (await db.query(sql, values)).rows[0];
+  if (!record) throw notFound('Chat record unavailable.');
+  return record;
+};
+const title = z.string().trim().min(1).max(100);
+const owned = `FROM ai_conversations c JOIN ai_agent_subscriptions s ON s.user_id=c.user_id AND s.agent_id=c.agent_id
+ WHERE c.user_id=$1 AND ai_access_basis(s.id) IS NOT NULL`;
+async function active(user, agent, db = { query }) {
+  const pass = await passFor(user, 'workspace', db);
+  if (!pass) throw forbidden('An active Workspace subscription is required.');
+  await requireSlot(user, agent, pass, db);
+  return pass;
+}
+
+router.get(
+  '/threads',
+  ah(async (req, res) => {
+    const { agent, q, archive, skip } = parse(
+      z.object({
+        agent: id,
+        q: z.string().trim().max(160).default(''),
+        archive: z.enum(['0', '1']).default('0'),
+        skip: offset,
+      }),
+      req.query,
+    );
+    const { rows } = await query(
+      `SELECT c.id,c.title,c.updated_at,c.archived_at ${owned}
+  AND c.agent_id=$2 AND (c.archived_at IS NOT NULL)=$3
+  AND ($4='' OR strpos(lower(c.title),lower($4))>0 OR EXISTS(
+   SELECT FROM ai_agent_executions e WHERE e.user_id=$1 AND e.conversation_id=c.id AND
+    strpos(lower(coalesce(e.request_data->>'task','')||' '||coalesce(e.result_data->>'text','')),lower($4))>0))
+  ORDER BY c.updated_at DESC,c.id LIMIT 26 OFFSET $5`,
+      [req.user.id, agent, archive === '1', q, skip],
+    );
+    res.json({ items: rows.slice(0, 25), more: rows.length > 25 });
+  }),
+);
+
+router.get(
+  '/threads/:id',
+  ah(async (req, res) => {
+    const args = [req.user.id, parse(id, req.params.id)];
+    const thread = await one(`SELECT c.id,c.title,c.agent_id,c.archived_at ${owned} AND c.id=$2`, args);
+    const { rows } = await query(
+      `SELECT e.id,e.created_at,e.source,e.status,e.error_message,e.input_tokens,e.output_tokens,
+ coalesce(e.request_data->'chat'->>'objective',e.request_data->>'task') AS message,e.result_data->>'text' AS reply,
+ e.request_data->'chat'->'documents' AS documents,e.request_data->'chat'->'plugin' AS plugin,e.request_data->>'projectId' AS project,
+ e.result_data->'tools' AS tools,e.chat_read_result AS integration,
+ (SELECT json_agg(json_build_object('recipient',m.recipient,'subject',m.subject,'status',coalesce(l.delivery_status,l.status,m.status)) ORDER BY m.created_at DESC)
+  FROM studio_chat_mail m LEFT JOIN email_logs l ON l.user_id=m.user_id AND l.template='chat:'||m.id
+  WHERE m.user_id=$1 AND m.execution_id=e.id AND m.status<>'draft') AS emails
+ FROM ai_agent_executions e WHERE user_id=$1 AND conversation_id=$2 ORDER BY created_at DESC,id LIMIT 31 OFFSET $3`,
+      [...args, parse(offset, req.query.skip)],
+    );
+    const projects = (
+      await query(
+        `SELECT id,objective,state,step,plan,results,issue,execution_id FROM studio_projects WHERE user_id=$1 AND conversation_id=$2 ORDER BY created_at DESC LIMIT 20`,
+        args,
+      )
+    ).rows;
+    res.json({ ...thread, turns: rows.slice(0, 30).reverse(), more: rows.length > 30, projects });
+  }),
+);
+
+router.patch(
+  '/threads/:id',
+  ah(async (req, res) => {
+    const cid = parse(id, req.params.id),
+      data = parse(z.union([z.object({ title }).strict(), z.object({ archived: z.boolean() }).strict()]), req.body);
+    const args = [req.user.id, cid];
+    await withTransaction(async (c) => {
+      await one('SELECT c.id ' + owned + ' AND c.id=$2 FOR UPDATE OF c', args, c);
+      if (data.archived) await idle(c, args);
+      await c.query(
+        data.title
+          ? 'UPDATE ai_conversations SET title=$3 WHERE user_id=$1 AND id=$2'
+          : 'UPDATE ai_conversations SET archived_at=CASE WHEN $3 THEN now() ELSE NULL END WHERE user_id=$1 AND id=$2',
+        [...args, data.title || data.archived],
+      );
+    });
+    res.json({ ok: true });
+  }),
+);
+
+async function idle(c, args) {
+  const { rowCount } = await c.query(
+    `SELECT 1 FROM ai_agent_executions WHERE user_id=$1 AND conversation_id=$2 AND status IN ('queued','running')
+  UNION ALL SELECT 1 FROM studio_projects WHERE user_id=$1 AND conversation_id=$2 AND state='running'`,
+    args,
+  );
+  if (rowCount) throw badRequest('Stop the active task first.');
+}
+router.delete(
+  '/threads/:id',
+  ah(async (req, res) => {
+    const args = [req.user.id, parse(id, req.params.id)];
+    await withTransaction(async (c) => {
+      await one('SELECT c.id ' + owned + ' AND c.id=$2 FOR UPDATE OF c', args, c);
+      await idle(c, args);
+      await c.query(
+        `DELETE FROM studio_chat_mail WHERE user_id=$1 AND execution_id IN
+     (SELECT id FROM ai_agent_executions WHERE user_id=$1 AND conversation_id=$2)`,
+        args,
+      );
+      // Retain metering and billing records, remove chat content.
+      await c.query(
+        `UPDATE ai_agent_executions SET request_data='{}',result_data=NULL,chat_read_result=NULL,partial_reply=NULL,conversation_id=NULL
+      WHERE user_id=$1 AND conversation_id=$2`,
+        args,
+      );
+      await c.query('DELETE FROM ai_conversations WHERE user_id=$1 AND id=$2', args);
+    });
+    await audit(req, 'chat.delete', 'conversation', args[1], {});
+    res.json({ ok: true });
+  }),
+);
+
+router.post(
+  '/send',
+  ah(async (req, res) => {
+    const d = parse(
+      z
+        .object({
+          agent: id,
+          conversation_id: id.optional(),
+          request_key: id,
+          task: z.string().trim().min(1).max(12000),
+          documents: z.array(id).max(3).default([]),
+          specialists: z.array(id).max(9).default([]),
+          plugin: z
+            .object({ connection_id: id, operation: z.string().max(50), input: z.string().max(250).optional() })
+            .optional(),
+        })
+        .strict(),
+      req.body,
+    );
+    const user = req.user.id;
+    if (d.specialists.length) {
+      if (d.documents.length || d.plugin) throw badRequest('Share findings with the team through the Business Brain.');
+      if (d.task.length > 5000) throw badRequest('Keep a project brief under 5,000 characters.');
+      const project = await startProject(user, { ...d, lead: d.agent, objective: d.task });
+      return res.status(202).json({ ...project, team: true });
+    }
+    if (d.plugin) {
+      const tools = await pluginTool(user, d.agent, null, 'workspace');
+      if (!tools.some((t) => t.connection_id === d.plugin.connection_id && t.operation === d.plugin.operation))
+        throw forbidden('Integration unavailable.');
+    }
+    const job = await enqueueAgentExecution({
+      userId: user,
+      agentId: d.agent,
+      source: 'website',
+      task: d.task,
+      conversation_id: d.conversation_id,
+      chat: { documents: d.documents, plugin: d.plugin || null },
+      idempotency_key: 'chat-' + d.request_key,
+    });
+    res.status(202).json(job);
+  }),
+);
+
+router.post(
+  '/stop',
+  ah(async (req, res) => {
+    res.json(await cancelAgentExecution(req.user.id, parse(id, req.body.id)));
+  }),
+);
+
+// Short, resumable authenticated streams work across API and worker processes.
+// The worker publishes sanitized snapshots, never raw provider events.
+router.get(
+  '/stream/:id',
+  ah(async (req, res) => {
+    const args = [req.user.id, parse(id, req.params.id)];
+    res.set({
+      'Content-Type': 'application/x-ndjson',
+      'Cache-Control': 'private,no-store,no-transform',
+      'X-Accel-Buffering': 'no',
+    });
+    const until = Date.now() + 24000;
+    let previous = '';
+    while (!res.destroyed && Date.now() < until) {
+      const {
+        rows: [record],
+      } = await query(
+        `SELECT e.status,CASE WHEN e.status='running' THEN e.partial_reply END AS text
+    FROM ai_agent_executions e JOIN users u ON u.id=e.user_id JOIN ai_agent_subscriptions s ON s.id=e.subscription_id
+    WHERE e.user_id=$1 AND e.id=$2 AND u.is_active AND s.user_id=u.id AND ai_access_basis(s.id) IS NOT NULL
+    AND e.source='website' AND e.conversation_id IS NOT NULL AND s.execution_status='active'
+    AND (e.request_data->>'useBrain' IS DISTINCT FROM 'true' OR s.share_brain)
+    AND EXISTS(SELECT FROM studio_passes p WHERE p.id=e.pass_id AND p.user_id=e.user_id
+      AND p.starts<=now() AND p.ends>now() AND p.stopped_at IS NULL)`,
+        args,
+      );
+      if (!record) {
+        if (!res.headersSent) throw notFound();
+        break;
+      }
+      const payload = JSON.stringify(record);
+      if (payload !== previous) {
+        res.write(payload + '\n');
+        previous = payload;
+      }
+      if (!['queued', 'running'].includes(record.status)) break;
+      await new Promise((r) => setTimeout(r, record.status === 'running' ? 300 : 700));
+    }
+    res.end();
+  }),
+);
+
+router.post(
+  '/draft',
+  ah(async (req, res) => {
+    const { execution, recipient, subject, body } = parse(
+      z
+        .object({
+          execution: id,
+          recipient: z.string().trim().email().max(254),
+          subject: z
+            .string()
+            .trim()
+            .min(1)
+            .max(160)
+            .regex(/^[^\r\n]+$/),
+          body: z.string().trim().min(1).max(64000),
+        })
+        .strict(),
+      req.body,
+    );
+    const { agent_id } = await one(
+      `SELECT agent_id FROM ai_agent_executions WHERE user_id=$1 AND id=$2 AND source='website'
+    AND status='succeeded' AND conversation_id IS NOT NULL AND ai_access_basis(subscription_id) IS NOT NULL`,
+      [req.user.id, execution],
+    );
+    await active(req.user.id, agent_id);
+    const draft = await one(
+      `INSERT INTO studio_chat_mail(id,user_id,execution_id,recipient,subject,body) VALUES($1,$2,$3,$4,$5,$6)
+   RETURNING id,recipient,subject,body`,
+      [randomUUID(), req.user.id, execution, recipient, subject, body],
+    );
+    res.json(draft);
+  }),
+);
+router.post(
+  '/approve',
+  ah(async (req, res) => {
+    const { draft } = parse(z.object({ draft: id, approved: z.literal(true) }).strict(), req.body);
+    const user = req.user.id;
+    const mail = await withTransaction(async (c) => {
+      await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [user]);
+      const m = await one(
+        `SELECT m.*,e.agent_id FROM studio_chat_mail m JOIN ai_agent_executions e ON e.id=m.execution_id AND e.user_id=m.user_id
+    WHERE m.user_id=$1 AND m.id=$2 AND m.status='draft' AND m.created_at>now()-interval '30 minutes' FOR UPDATE OF m`,
+        [user, draft],
+        c,
+      );
+      const pass = await active(user, m.agent_id, c);
+      if (pass.plan.trial && m.recipient.toLowerCase() !== req.user.email.toLowerCase())
+        throw forbidden('Trial briefings can only go to your account.');
+      const { n } = await one(
+        `SELECT count(*) AS n FROM (SELECT id::text FROM studio_chat_mail WHERE user_id=$1 AND sent_at>now()-interval '24 hours'
+       UNION SELECT substring(template FROM 6) FROM email_logs WHERE user_id=$1 AND template LIKE 'chat:%' AND created_at>now()-interval '24 hours') AS recent`,
+        [user],
+        c,
+      );
+      if (n >= 20) throw forbidden('Daily Workspace email limit reached.');
+      await c.query("UPDATE studio_chat_mail SET status='sending',sent_at=now() WHERE id=$1 AND user_id=$2", [
+        draft,
+        user,
+      ]);
+      return m;
+    });
+    await audit(req, 'chat.email.approved', 'studio_chat_mail', draft, { execution: mail.execution_id });
+    let status = 'failed';
+    try {
+      status = await sendEmail({
+        to: mail.recipient,
+        subject: mail.subject,
+        text: mail.body,
+        userId: user,
+        template: 'chat:' + draft,
+        idempotencyKey: 'chat-' + draft,
+      });
+    } finally {
+      await query("UPDATE studio_chat_mail SET status=$3,body='' WHERE id=$1 AND user_id=$2", [draft, user, status]);
+    }
+    res.json({ status });
+  }),
+);
+export default router;

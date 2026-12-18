@@ -13,11 +13,33 @@ const words = (text) =>
       (w) => !['the', 'and', 'your', 'our', 'that', 'with', 'agent', 'for'].includes(w),
     ),
   );
-export async function startProject(user, { objective, lead, specialists }) {
+export async function startProject(user, { objective, lead, specialists, conversation_id, request_key }) {
   return withTransaction(async (c) => {
     await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [user]);
     const pass = await passFor(user, 'workspace', c, true);
     if (!pass) throw forbidden('A Workspace subscription is required.');
+    if (request_key) {
+      const prior = (
+        await c.query(
+          'SELECT id,conversation_id,objective,plan FROM studio_projects WHERE user_id=$1 AND request_key=$2',
+          [user, request_key],
+        )
+      ).rows[0];
+      if (prior) {
+        const sameTeam =
+          prior.plan.at(-1)?.agent === lead &&
+          prior.plan.length === specialists.length + 1 &&
+          prior.plan.slice(0, -1).every((member) => specialists.includes(member.agent));
+        if (
+          !sameTeam ||
+          !prior.conversation_id ||
+          prior.objective !== objective ||
+          (conversation_id && prior.conversation_id !== conversation_id)
+        )
+          throw badRequest('Request already used.');
+        return { id: prior.id, conversation_id: prior.conversation_id };
+      }
+    }
     const { roster, rules, remaining } = await workforce(user, pass, c);
     if (!remaining) throw forbidden('No team projects left on this term.');
     const pool = roster.filter((a) => a.enabled && a.share_brain);
@@ -46,14 +68,30 @@ export async function startProject(user, { objective, lead, specialists }) {
     }));
     if (pass.executions + plan.length > pass.plan.execution_limit)
       throw forbidden('Insufficient task allowance for this team.');
+    if (request_key) {
+      if (conversation_id) {
+        const available = await c.query(
+          `SELECT id FROM ai_conversations WHERE user_id=$1 AND id=$2 AND agent_id=$3 AND archived_at IS NULL
+           AND NOT EXISTS(SELECT FROM ai_agent_executions WHERE conversation_id=$2 AND status IN ('running','queued'))
+           AND NOT EXISTS(SELECT FROM studio_projects WHERE conversation_id=$2 AND state='running') FOR UPDATE`,
+          [user, conversation_id, lead],
+        );
+        if (!available.rowCount) throw badRequest('Choose an idle conversation for this coordinator.');
+      } else
+        conversation_id = (
+          await c.query('INSERT INTO ai_conversations(user_id,agent_id,title) VALUES($1,$2,$3) RETURNING id', [
+            user,
+            lead,
+            objective.slice(0, 100),
+          ])
+        ).rows[0].id;
+    }
     await c.query('UPDATE studio_passes SET collaborations=collaborations+1 WHERE id=$1', [pass.id]);
     return (
-      await c.query('INSERT INTO studio_projects(user_id,pass_id,objective,plan) VALUES($1,$2,$3,$4) RETURNING id', [
-        user,
-        pass.id,
-        objective,
-        JSON.stringify(plan),
-      ])
+      await c.query(
+        'INSERT INTO studio_projects(user_id,pass_id,objective,plan,conversation_id,request_key) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,conversation_id',
+        [user, pass.id, objective, JSON.stringify(plan), conversation_id || null, request_key || null],
+      )
     ).rows[0];
   });
 }
@@ -127,6 +165,8 @@ export async function advanceProject(enqueue) {
             task,
             context,
             projectId: p.id,
+            chat: p.conversation_id ? { objective: p.objective } : null,
+            conversation_id: member.role === 'Coordinator' ? p.conversation_id : null,
             idempotency_key: 'project-' + p.id + '-' + p.step,
           },
           (fn) => fn(c),
@@ -172,7 +212,7 @@ export async function decideProject(user, { id, action }) {
     }
     if (action === 'cancel' && p.state === 'running') {
       await c.query(
-        "UPDATE ai_agent_executions SET status='cancelled',finished_at=now() WHERE id=$1 AND user_id=$2 AND status IN ('queued','running')",
+        "UPDATE ai_agent_executions SET partial_reply=NULL,status='cancelled',finished_at=now() WHERE id=$1 AND user_id=$2 AND status IN ('queued','running')",
         [p.execution_id, user.id],
       );
     } else if (p.state !== 'review' || !['approve', 'reject'].includes(action))

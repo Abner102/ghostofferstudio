@@ -24,7 +24,8 @@ for (const router of [ownerPlatform, customerPlatform]) {
     ah(async (req, res) => {
       const owner = admin ? null : req.user.id;
       const items = await list(
-        `SELECT w.id,w.name,w.enabled,w.status,w.trigger_type,(SELECT h.output_data->>'email' FROM workflow_executions h WHERE h.workflow_id=w.id ORDER BY h.created_at DESC LIMIT 1) AS delivery,w.last_run_at,w.next_run_at,w.total_runs,w.last_error,a.name AS agent,
+        `SELECT w.id,w.name,w.enabled,w.status,w.trigger_type,(SELECT coalesce(l.delivery_status,l.status,h.output_data->>'email') FROM workflow_executions h
+        LEFT JOIN email_logs l ON l.user_id=h.user_id AND l.template='briefing:'||h.id WHERE h.workflow_id=w.id ORDER BY h.created_at DESC LIMIT 1) AS delivery,w.last_run_at,w.next_run_at,w.total_runs,w.last_error,a.name AS agent,
  CASE WHEN $1::uuid IS NULL THEN u.email ELSE w.description END AS detail,
  (SELECT e.status FROM workflow_executions h JOIN ai_agent_executions e ON e.id=h.agent_execution_id WHERE h.workflow_id=w.id ORDER BY h.created_at DESC LIMIT 1) AS latest
  FROM workflows w JOIN users u ON u.id=w.user_id LEFT JOIN ai_agents a ON a.id=w.agent_id WHERE w.type='agent_task' AND ($1::uuid IS NULL OR w.user_id=$1) ORDER BY w.created_at DESC`,

@@ -12,55 +12,90 @@ const size = (n) => (n / 1024).toFixed(1) + ' KB';
 export default function BrainAdmin({ agents, refresh }) {
   const [agent, pick] = useState(agents[0]?.id || '');
   const [busy, set] = useState(false);
+  const [selection, selectFiles] = useState([]);
+  const [analysis, setAnalysis] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const [sample, setSample] = useState('');
+  const [imported, setImported] = useState(null);
+  const [integrationCheck, setIntegrationCheck] = useState(null);
+  const [setupSlug, setSetupSlug] = useState('');
   const toast = useToast();
-  async function upload(e) {
+  async function choose(e) {
     const input = [...e.target.files];
     e.target.value = '';
-    if (
-      !input.length ||
-      !confirm(
-        'Import these agents? New activations use the latest revision. Existing versioned employees stay pinned. New listings start as drafts.',
-      )
-    )
-      return;
+    if (!input.length) return;
+    if (input.length > 200 || input.reduce((n, f) => n + f.size, 0) > 5 * 1024 * 1024 - 100 * 1024) return toast('Select at most 200 files totaling 4.9 MiB.', 'error');
+    setAnalysis(null); setPreview(null); setImported(null); setIntegrationCheck(null);
+    selectFiles(input.map((file) => ({ file, path: file.webkitRelativePath || file.name })));
+  }
+  async function analyse() {
     set(true);
     try {
-      if (input.length > 200 || input.reduce((n, f) => n + f.size, 0) > 5242880)
-        throw Error('Select at most 200 files totaling 5 MiB.');
-      const files = await Promise.all(
-        input.map(async (f) => ({ path: f.webkitRelativePath || f.name, data: await fileData(f) })),
-      );
-      const result = await request('/import', { files });
-      toast('Saved ' + result.items.length + ' agent revisions.');
-      await refresh();
-    } catch (err) {
-      toast(err.message, 'error');
-    } finally {
-      set(false);
-    }
+      const files = await Promise.all(selection.map(async ({ file, path }) => ({ path, data: await fileData(file) })));
+      const result = await request('/setup/analyze', { files });
+      setAnalysis(result); setSetupSlug(result.analysis.slug || 'new-agent');
+      toast('Agent setup analysis is ready for review.');
+    } catch (err) { toast(err.message, 'error'); }
+    finally { set(false); }
+  }
+  async function approve() {
+    if (!analysis || !confirm('Approve this blueprint for a private test draft? It will not be visible to customers yet.')) return;
+    set(true);
+    try {
+      const result = await request('/setup/approve', { files: analysis.package, slug: setupSlug });
+      setImported(result.items[0]); pick(result.items[0].agent_id); await refresh();
+      toast('Approved blueprint saved as a private draft.');
+    } catch (err) { toast(err.message, 'error'); }
+    finally { set(false); }
+  }
+  async function test(task) {
+    if (!imported) return;
+    set(true);
+    try {
+      const result = await request(`/versions/${imported.id}/preview`, { tier: 'premium', task });
+      setPreview({ task, ...result });
+    } catch (err) { toast(err.message, 'error'); }
+    finally { set(false); }
+  }
+  async function publish() {
+    if (!imported || !preview || !confirm('Publish this tested agent to the marketplace?')) return;
+    set(true);
+    try {
+      await request('/setup/publish', { agent_id: imported.agent_id });
+      toast('Agent published to the marketplace.'); setImported(null); await refresh();
+    } catch (err) { toast(err.message, 'error'); }
+    finally { set(false); }
+  }
+  async function testIntegrations() {
+    if (!analysis) return;
+    set(true);
+    try { setIntegrationCheck(await request('/setup/integrations', { required: analysis.analysis.required_integrations })); }
+    catch (err) { toast(err.message, 'error'); }
+    finally { set(false); }
   }
   return (
     <div className="mt-5 grid min-w-0 gap-5">
       <section className="card space-y-3 p-5">
-        <h2 className="text-lg font-bold">Import agent folders</h2>
+        <h2 className="text-lg font-bold">Upload New Agent</h2>
         <p className="max-w-3xl text-sm text-slate-600">
-          Include agent.json or manifest.json with instructions.md or system_prompt.txt. PDF, DOCX and XLSX references
-          are extracted as private text. Use skills, workflows and knowledge subfolders. Scripts are stored only. Up to
-          200 files and 5 MiB per import.
+          Select an agent setup folder or ZIP. Ghost Intelligence reads supported documents and prepares a structured blueprint. Uploaded scripts are treated as untrusted text and are never run. Up to 200 files and 4.9 MiB per upload.
         </p>
         <div className="flex flex-wrap gap-2">
-          <label className={button}>
-            <FolderUp size={16} />
-            Choose folder
-            <input type="file" className="sr-only" disabled={busy} multiple webkitdirectory="" onChange={upload} />
+          <label className={`${button} btn-green`}>
+            <FolderUp size={16} /> 📁 Browse Computer – Select Agent Setup Folder
+            <input type="file" className="sr-only" disabled={busy} multiple webkitdirectory="" onChange={choose} />
           </label>
           <label className={button}>
             <Archive size={16} />
-            Choose ZIP or files
-            <input type="file" className="sr-only" disabled={busy} multiple onChange={upload} />
+            Choose ZIP archive
+            <input type="file" className="sr-only" disabled={busy} accept=".zip,application/zip" onChange={choose} />
           </label>
-          {busy && <span role="status">Validating files…</span>}
+          {selection.length > 0 && <button className={button} disabled={busy} onClick={() => { selectFiles([]); setAnalysis(null); setImported(null); }}>Remove selection</button>}
+          {selection.length > 0 && <button className="btn btn-green btn-sm" disabled={busy} onClick={analyse}>{busy ? 'Analysing setup…' : 'Analyse Agent Setup'}</button>}
+          {busy && <span role="status">Uploading files securely and analysing…</span>}
         </div>
+        {selection.length > 0 && <div className="max-h-48 overflow-auto rounded-lg border p-3 text-xs"><p className="mb-2 font-semibold">{selection[0].path.split('/')[0]} · {selection.length} files · {(selection.reduce((n, x) => n + x.file.size, 0) / 1024).toFixed(1)} KB</p>{selection.map((x) => <p key={x.path} className="break-all">{x.path}</p>)}</div>}
+        {analysis && <SetupReport analysis={analysis.analysis} files={analysis.files} busy={busy} imported={imported} preview={preview} integrationCheck={integrationCheck} testIntegrations={testIntegrations} sample={sample} setSample={setSample} slug={setupSlug} setSlug={setSetupSlug} approve={approve} test={test} publish={publish} />}
       </section>
       {agent && (
         <section className="card min-w-0 space-y-4 p-5">
@@ -104,6 +139,38 @@ export default function BrainAdmin({ agents, refresh }) {
       <Operations />
     </div>
   );
+}
+
+function SetupReport({ analysis: a, files, busy, imported, preview, integrationCheck, testIntegrations, sample, setSample, slug, setSlug, approve, test, publish }) {
+  const list = (title, items) => <div><h3 className="font-semibold">{title}</h3>{items?.length ? <ul className="list-disc pl-5">{items.map((x, i) => <li key={i}>{typeof x === 'string' ? x : JSON.stringify(x)}</li>)}</ul> : <p className="text-slate-500">None detected.</p>}</div>;
+  const cases = [
+    ['Preview Agent', `A customer asks: “${a.role || a.name} — what work can you help me with?” Explain your role and ask one useful follow-up.`],
+    ['Start Test Conversation', 'I am a sample customer. Introduce yourself and help me with a simple task that fits your role.'],
+    ['Test Onboarding', `Start the specialised onboarding for this agent. Ask the first unanswered question. Existing sample customer data: business name Example Co; audience local small businesses.`],
+    ['Test Business Brain', 'Use only the provided sample Business Brain: Example Co serves local small businesses. Explain which relevant fact you used and what information is missing.'],
+    ['Test Agent Workflow', `Follow your operating procedure to complete a sample ${a.role || 'business'} task. Show steps and the deliverable; do not perform external actions.`],
+  ];
+  return <div className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 text-sm">
+    <h3 className="text-lg font-bold">Agent Setup Testing Centre</h3>
+    <p><strong>{a.name || 'Unnamed agent'}</strong> · {a.description || 'No description detected.'}</p>
+    {!imported && <label className="block font-medium">Marketplace slug<input className="input mt-1" value={slug} maxLength={100} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" onChange={(e) => setSlug(e.target.value)} /><span className="text-xs text-slate-500">Choose a unique slug. Existing agent blueprints cannot be overwritten.</span></label>}
+    <p className="text-xs text-slate-600">Sandbox tests use sample data and the configured Ghost Intelligence gateway. They do not send emails, call external integrations, or publish content. Integration requirements below are detected from setup files and are not live-tested here.</p>
+    <div className="grid gap-3 md:grid-cols-2">{list('Responsibilities', a.responsibilities)}{list('Skills', a.skills)}{list('Workflows', a.workflows)}{list('Onboarding questions', a.onboarding_questions)}{list('Required integrations', a.required_integrations)}{list('Required tools', a.required_tools)}{list('Business Brain requirements', a.business_brain_requirements)}{list('Permissions', a.permissions)}</div>
+    <div><h3 className="font-semibold">Files ({files.length})</h3><div className="max-h-32 overflow-auto">{files.map((f) => <p key={f.path} className="break-all">{f.path} · {size(f.bytes)} · {f.readable ? 'Read' : 'Not readable'}</p>)}</div></div>
+    {a.warnings?.length > 0 && list('Warnings', a.warnings)}
+    <details><summary className="cursor-pointer font-semibold">Generated instructions</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded bg-white p-3 text-xs">{a.generated_instructions || 'No instructions generated.'}</pre></details>
+    <div className="flex flex-wrap gap-2">
+      {!imported ? <button className="btn btn-green btn-sm" disabled={busy} onClick={approve}>Approve Setup · Save Private Draft</button> : <>
+        {cases.map(([label, task]) => <button key={label} className={button} disabled={busy} onClick={() => test(task)}>{label}</button>)}
+        <button className={button} disabled={busy} onClick={testIntegrations}>Test Integrations</button>
+        <button className="btn btn-green btn-sm" disabled={busy || !preview} onClick={publish}>Publish Agent</button>
+      </>}
+    </div>
+    {integrationCheck && <div className="rounded-lg bg-white p-3"><strong>Integration configuration check</strong><p className="text-xs text-slate-500">Checks supported providers and server OAuth credential presence only. It does not connect to a customer account or perform a live integration action.</p>{integrationCheck.items.map((x) => <p key={x.name}>{x.name} · {x.supported ? x.configured ? 'Configured' : 'Needs configuration' : 'Unsupported'} · {x.mode}</p>)}</div>}
+    {imported && <p>Private draft saved · Revision {imported.revision}. Run a sandbox test before publishing.</p>}
+    {imported && <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); test(sample); }}><label className="block font-medium">Test sample task<textarea className="input mt-1 min-h-20" maxLength={3000} required value={sample} onChange={(e) => setSample(e.target.value)} placeholder="Enter a sample task without customer data" /></label><button className={button} disabled={busy || !sample.trim()}>Run Test Conversation</button></form>}
+    {preview && <div className="rounded-lg bg-white p-3"><strong>{preview.mode} · {preview.task}</strong><p className="mt-2 whitespace-pre-wrap">{preview.text}</p><p className="mt-2 text-xs text-slate-500">Sandbox result · no external action was performed.</p></div>}
+  </div>;
 }
 
 function Versions({ agent, refresh }) {

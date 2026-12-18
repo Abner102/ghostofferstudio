@@ -153,7 +153,7 @@ function definition(files) {
   };
 }
 
-export async function ingest(input, author) {
+export async function ingest(input, author, { createOnly = false } = {}) {
   let files = input.map((f) => ({ path: f.path, body: decode(f.data) }));
   if (files.length === 1 && /\.zip$/i.test(files[0].path)) files = await unpack(files[0].body);
   checkFiles(files);
@@ -197,11 +197,12 @@ export async function ingest(input, author) {
         .filter((f) => f.path.startsWith(root))
         .map((f) => ({ ...f, path: f.path.slice(root.length) }));
       const data = definition(bundle);
-      await client.query(
+      const created = await client.query(
         `INSERT INTO ai_agents(slug,name,description,capabilities,backend_agent_id,created_by,updated_by)
-        VALUES ($1,$2,$3,$4,$5,$6,$6) ON CONFLICT(slug) DO NOTHING`,
+        VALUES ($1,$2,$3,$4,$5,$6,$6) ON CONFLICT(slug) DO NOTHING RETURNING id`,
         [data.slug, data.name, data.description, JSON.stringify(data.capabilities), 'studio:' + data.slug, author],
       );
+      if (createOnly && !created.rowCount) throw conflict('This agent slug already exists. Change the generated slug before approval to protect the existing blueprint.');
       const {
         rows: [agent],
       } = await client.query('SELECT * FROM ai_agents WHERE slug=$1 FOR UPDATE', [data.slug]);

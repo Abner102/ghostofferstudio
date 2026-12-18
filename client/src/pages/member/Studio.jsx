@@ -1,10 +1,10 @@
 import Workforce from './Workforce';
 import { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Bot, Cpu, PlugZap, Wallet, ArrowUpRight } from 'lucide-react';
+import { Cpu, PlugZap, Wallet, ArrowUpRight } from 'lucide-react';
 import { api } from '../../lib/api';
 import { ErrorBox, PageLoader, useToast } from '../../components/ui';
-import { Thread } from './BusinessBrain';
+import WorkspaceChat from './WorkspaceChat';
 
 const base = '/member/studio',
   root = '/dashboard/ai/';
@@ -483,10 +483,7 @@ function Workspace({ agent: a, data, act, busy }) {
         </form>
       </details>
       {data.workforce.roster.find((r) => r.id === a.agent_id)?.enabled ? (
-        <>
-          <Thread agent_id={a.agent_id} active initial="" />
-          {active(data, 'workspace') && <Workflow agent={a} />}
-        </>
+        <>{active(data, 'workspace') && <Workflow agent={a} />}</>
       ) : (
         <Link to={'/dashboard/agents?agent=' + a.agent_id} className={primary}>
           Finish required questions and activate
@@ -644,59 +641,31 @@ export default function Studio({ section }) {
     }
   }, []);
   if (!data) return error ? <ErrorBox error={error} onRetry={load} /> : <PageLoader />;
-  const agent = data.agents.find((a) => a.agent_id === params.get('agent')) || data.agents[0];
+  const roster = data.workforce.roster.filter((a) => a.enabled);
+  const selected =
+    roster.find((a) => a.id === params.get('agent')) ||
+    roster.find((a) => /personal assistant/i.test(a.name)) ||
+    roster[0];
+  const agent = data.agents.find((a) => a.agent_id === selected?.id) || data.agents[0];
   return (
     <div className="space-y-5 text-sm">
-      <Summary data={data} />
-      {section === 'workspace' && <Workforce {...{ data, act, busy, load }} />}
-      {section === 'workspace' && (
+      {section === 'workspace' ? (
         <>
-          {agent ? (
-            <>
-              <label className="block font-medium">
-                Working with
-                <select
-                  className="input mt-1"
-                  value={agent.agent_id}
-                  onChange={(e) => setParams({ agent: e.target.value })}
-                >
-                  {data.agents.map((a) => (
-                    <option value={a.agent_id} key={a.agent_id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_15rem]">
-                <div className="min-w-0">
-                  <Workspace key={agent.agent_id} {...{ agent, data, busy, act }} />
-                </div>
-                <aside className="card min-w-0 space-y-3 break-words p-5">
-                  <h3 className="font-bold">{agent.name}</h3>
-                  <p>{agent.use_cases || data.workforce.roster.find((a) => a.id === agent.agent_id)?.description}</p>
-                  <p>{data.assigned?.label || 'No Workspace plan'}</p>
-                  <p>Business Brain · {agent.share_brain ? 'Connected' : 'Private'}</p>
-                  <p>
-                    Integrations ·{' '}
-                    {data.accounts
-                      .filter((c) => c.status === 'active' && c.agents.includes(agent.agent_id))
-                      .map((c) => c.label)
-                      .join(', ') || 'None'}
-                  </p>
-                  <p>MCP · {data.authorizedAgents.includes(agent.agent_id) ? 'Allowed' : 'Off'}</p>
-                  <Link className={btn} to={root + 'activity'}>
-                    Task history
-                  </Link>
-                </aside>
-              </div>
-            </>
-          ) : (
-            <Link to="/dashboard/agents" className={primary}>
-              <Bot size={16} />
-              Choose an agent
-            </Link>
-          )}
+          <WorkspaceChat
+            key={selected?.id || 'empty'}
+            agent={selected}
+            chooseAgent={(id) => setParams({ agent: id })}
+            {...{ data, load }}
+          />
+          <details className="card space-y-4 p-4">
+            <summary className="cursor-pointer font-semibold">Workforce, plans and team history</summary>
+            <Summary data={data} />
+            <Workforce {...{ data, act, busy, load }} />
+          </details>
+          {agent && <Workspace key={agent.agent_id} {...{ agent, data, busy, act }} />}
         </>
+      ) : (
+        <Summary data={data} />
       )}
       {section === 'plugins' && <Plugins {...{ data, act, busy }} />}
       {section === 'plans' && <Plans {...{ data, busy, act, verify }} />}

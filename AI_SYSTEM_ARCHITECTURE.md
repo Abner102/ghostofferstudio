@@ -1,5 +1,9 @@
 # AI_SYSTEM_ARCHITECTURE.md - Complete AI Architecture Documentation
 
+## Super Admin setup package analysis
+
+Agent setup uploads use the existing Agent Repository and version registry. The Super Admin endpoint accepts bounded folder-file data or ZIP archives, validates paths, extracts supported documents in process, and sends bounded text to Ghost Intelligence as untrusted input. It returns a structured report and generated package for review; approval stores a private draft in the existing `ai_agents`, `ai_versions`, and `ai_sources` tables. Publishing is a separate explicit Super Admin action. Test previews use sample data and do not perform external actions. Provider configuration checks do not claim live customer integration access.
+
 ## OVERVIEW
 
 Ghost Offers Studio implements a comprehensive AI system with:

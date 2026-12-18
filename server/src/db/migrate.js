@@ -41,6 +41,7 @@ export async function migrate({ log = console.log } = {}) {
     await client.query(await readFile(path.join(here, 'three-tier-models.sql'), 'utf8'));
 
     await client.query(await readFile(path.join(here, 'workforce.sql'), 'utf8'));
+    await client.query(await readFile(path.join(here,'chat.sql'),'utf8'));
 
     // Never overwrite an administrator's choices during a rolling deployment.
     for (const [code,{provider,modelId}] of Object.entries(config.ghostAi.models)) {

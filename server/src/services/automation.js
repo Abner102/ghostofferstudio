@@ -69,6 +69,7 @@ export async function dispatchScheduledTasks() {
         userId: report.user_id,
         text: report.body,
         subject: 'Your scheduled Ghost Intelligence briefing',
+        template: 'briefing:'+report.id,
         idempotencyKey: 'briefing-' + report.id,
       });
     } catch {}

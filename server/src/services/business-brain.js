@@ -151,6 +151,7 @@ export async function turns(userId, id, offset = 0, limit = 20, exclude = null) 
 
 // Retain financial/usage records. No automatic deletion of business documents.
 export async function applyRetention() {
+  await query("DELETE FROM studio_chat_mail WHERE status='draft' AND created_at<now()-interval '30 minutes'");
   await query("DELETE FROM ai_events WHERE created_at<now()-interval '90 days'");
   await withTransaction(async (client) => {
     const {
@@ -166,7 +167,10 @@ export async function applyRetention() {
     for (const { user_id, agent_id } of rows) {
       const ids = [user_id, agent_id];
       await client.query(
-        `UPDATE ai_agent_executions SET conversation_id=NULL,request_data='{}',result_data=NULL
+        `DELETE FROM studio_chat_mail WHERE user_id=$1 AND execution_id IN
+          (SELECT id FROM ai_agent_executions WHERE user_id=$1 AND agent_id=$2 AND status NOT IN ('running','queued'))`,ids);
+      await client.query(
+        `UPDATE ai_agent_executions SET conversation_id=NULL,request_data='{}',result_data=NULL,partial_reply=NULL,chat_read_result=NULL
         WHERE user_id=$1 AND agent_id=$2 AND conversation_id IS NOT NULL AND status NOT IN ('running','queued')`,
         ids,
       );

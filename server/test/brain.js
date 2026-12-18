@@ -266,7 +266,7 @@ try {
   });
   if (process.env.BRAIN_BROWSER === '1')
     await (await import('./brain-browser.js')).checkBrowser(base, admin.token, alice.token, alice.email);
-  await (await import('./platform.js')).testPlatform({ query, call, admin, alice, bob, agent_id, other });
+  await (await import('./platform.js')).testPlatform({ base, query, call, admin, alice, bob, agent_id, other });
   await claude('delete_business_document', { document_id: doc.id });
   assert.deepEqual((await claude('search_business_knowledge', { query: 'oranges' })).items, []);
   await query("UPDATE ai_agent_subscriptions SET current_period_end=now()-interval '1 day' WHERE user_id=$1", [

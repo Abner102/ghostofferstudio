@@ -6,7 +6,7 @@ import { dispatchScheduledTasks } from '../src/services/automation.js';
 import { enqueueAgentExecution, runAgentWorkerTick } from '../src/services/agent-engine.js';
 import { reverseStudio } from '../src/services/studio-billing.js';
 import { checkUpcomingRenewals, processPendingReminders } from '../src/services/renewal-scheduler.js';
-export async function testPlatform({ query, call, admin, alice, bob, agent_id, other }) {
+export async function testPlatform({ base, query, call, admin, alice, bob, agent_id, other }) {
   // The prior queue tests intentionally exercised the two-run quota on this fixture.
   await query('UPDATE ai_agents SET usage_limit=20 WHERE id=$1', [agent_id]);
   const owner = (p, ...a) => call(admin.token, '/api/admin/' + p, ...a);
@@ -66,6 +66,31 @@ export async function testPlatform({ query, call, admin, alice, bob, agent_id, o
     );
     calls.push([host, body.model]);
     const usage = anthropic ? { input_tokens: 11, output_tokens: 5 } : { prompt_tokens: 11, completion_tokens: 5 };
+    if (body.stream && opts.body.includes('Stream a test report')) {
+      assert.ok(anthropic);
+      const events = [
+        { type: 'message_start', message: { usage: { input_tokens: 11 } } },
+        { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+        {
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'text_delta', text: '**Quarterly** report with a summary of results. ' },
+        },
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Claude Sonnet.' } },
+        { type: 'message_delta', usage: { output_tokens: 5 } },
+        { type: 'message_stop' },
+      ];
+      const data = new ReadableStream({
+        async start(c) {
+          for (const event of events) {
+            c.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
+            if (event.type === 'content_block_delta') await new Promise((r) => setTimeout(r, 850));
+          }
+          c.close();
+        },
+      });
+      return new Response(data, { headers: { 'content-type': 'text/event-stream' } });
+    }
     const name = anthropic ? body.tools[0].name : body.tools[0].function.name;
     const check = name === 'verify_connection';
     if ((anthropic ? body.tool_choice?.type : body.tool_choice) !== 'none') {
@@ -171,7 +196,9 @@ export async function testPlatform({ query, call, admin, alice, bob, agent_id, o
     await customer('agents/' + specialist + '/activate', {});
     assert.equal((await customer('studio')).workforce.available, 0);
     const brief = { objective: 'Market research for oranges', lead: agent_id };
-    const project = await customer('studio/project', brief);
+    const chatBody = { agent: agent_id, request_key: randomUUID(), task: brief.objective, specialists: [specialist] };
+    const project = await customer('studio/chat/send', chatBody, 202);
+    assert.equal((await customer('studio/chat/send', chatBody, 202)).id, project.id);
     await customer('studio/project', brief, 403);
     await call(alice.token, '/api/member/studio/decision', { id: project.id, action: 'cancel' }, 404);
     for (let i = 0; i < 3; i++) await runAgentWorkerTick();
@@ -179,6 +206,10 @@ export async function testPlatform({ query, call, admin, alice, bob, agent_id, o
     assert.equal(report.state, 'review', JSON.stringify(report));
     assert.equal(report.plan[0].agent, specialist);
     assert.equal(report.results.length, 2);
+    const teamThread = await customer('studio/chat/threads/' + project.conversation_id);
+    assert.equal(teamThread.turns[0].reply, 'Finished');
+    assert.equal(teamThread.turns[0].message, brief.objective);
+    assert.equal(teamThread.projects[0].results.length, 2);
     await customer('studio/decision', { id: report.id, action: 'email' }, 400);
     await customer('studio/decision', { id: report.id, action: 'approve' });
     await customer('studio/decision', { id: report.id, action: 'approve' }, 400);
@@ -200,6 +231,87 @@ export async function testPlatform({ query, call, admin, alice, bob, agent_id, o
     console.log(
       'PASS slot activation, category, downgrade, concurrency, project matching, coordination, consent, shared report and isolation',
     );
+    const route = 'studio/chat/';
+    const single = { agent: agent_id, task: 'Summarise my figures', request_key: randomUUID() };
+    await customer(route + 'send', { ...single, documents: [randomUUID()] }, 403);
+    await customer(
+      route + 'send',
+      { ...single, plugin: { connection_id: randomUUID(), operation: 'list_messages' } },
+      403,
+    );
+    const queued = await customer(route + 'send', single, 202);
+    const threadPath = route + 'threads/' + queued.conversation_id;
+    await call(alice.token, '/api/member/' + threadPath, undefined, 404);
+    await customer(threadPath, {}, 400, 'DELETE');
+    await customer(route + 'stop', { id: queued.id });
+    const doc = (await query("SELECT id FROM ai_documents WHERE user_id=$1 AND status='ready' LIMIT 1", [bob.id]))
+      .rows[0];
+    const sent = await customer(
+      route + 'send',
+      { ...single, documents: [doc.id], conversation_id: queued.conversation_id, request_key: randomUUID() },
+      202,
+    );
+    await runAgentWorkerTick();
+    assert.equal((await customer(threadPath)).turns.at(-1).reply, 'Finished');
+    await customer(threadPath, { title: 'Quarterly analysis' }, 200, 'PATCH');
+    await customer(threadPath, { archived: true }, 200, 'PATCH');
+    assert.ok(
+      (await customer(route + 'threads?archive=1&agent=' + agent_id + '&q=figures')).items.some(
+        (t) => t.title === 'Quarterly analysis',
+      ),
+    );
+    await customer(threadPath, { archived: false }, 200, 'PATCH');
+    const draft = await customer(route + 'draft', {
+      execution: sent.id,
+      recipient: bob.email,
+      subject: 'Results',
+      body: 'Reviewed report',
+    });
+    await customer(route + 'approve', { draft: draft.id, approved: false }, 400);
+    await call(alice.token, '/api/member/' + route + 'approve', { draft: draft.id, approved: true }, 404);
+    assert.equal((await customer(route + 'approve', { draft: draft.id, approved: true })).status, 'sent');
+    await customer(route + 'approve', { draft: draft.id, approved: true }, 404);
+    assert.equal((await customer(threadPath)).turns.at(-1).emails[0].status, 'sent');
+    await query("UPDATE email_logs SET delivery_status='delivered' WHERE user_id=$1 AND template=$2", [
+      bob.id,
+      'chat:' + draft.id,
+    ]);
+    assert.equal((await customer(threadPath)).turns.at(-1).emails[0].status, 'delivered');
+    await customer(threadPath, {}, 200, 'DELETE');
+    await customer(threadPath, undefined, 404);
+    assert.equal(
+      (await query('SELECT request_data FROM ai_agent_executions WHERE id=$1', [sent.id])).rows[0].request_data.task,
+      undefined,
+    );
+    console.log(
+      'PASS workspace document, access, team, stop, history, search, archive, draft approval, replay denial and deletion',
+    );
+    const streaming = await customer(
+      route + 'send',
+      { ...single, task: 'Stream a test report', request_key: randomUUID() },
+      202,
+    );
+    const streamUrl = base + '/api/member/' + route + 'stream/' + streaming.id;
+    const open = (token) =>
+      original(streamUrl, { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(15000) });
+    assert.equal((await open(alice.token)).status, 404);
+    const response = await open(bob.token);
+    const frames = response.text();
+    await runAgentWorkerTick();
+    const events = (await frames)
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    assert.ok(
+      events.some((e) => e.status === 'running' && e.text?.includes('Quarterly')),
+      JSON.stringify(events),
+    );
+    assert.equal(events.at(-1).status, 'succeeded');
+    assert.ok(!JSON.stringify(events).includes('Claude'));
+    assert.match((await customer(route + 'threads/' + streaming.conversation_id)).turns[0].reply, /Ghost Intelligence/);
+    console.log('PASS authenticated streaming through worker, usage and final reply');
+    if (process.env.BRAIN_BROWSER === '1')
+      await (await import('./chat-browser.js')).checkChat(base, bob.token, agent_id);
     const priorKey = config.ghostAi.providers.anthropic.apiKey;
     config.ghostAi.providers.anthropic.apiKey = '';
     const beforeFailure = calls.length;

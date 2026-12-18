@@ -273,7 +273,7 @@ export async function runTool(name, input, userId, source = 'website', grants = 
       ]);
     case 'list_conversations':
       return list(
-        'SELECT id,title,updated_at FROM ai_conversations WHERE user_id=$1 AND agent_id=$2 ORDER BY updated_at DESC,id LIMIT 25 OFFSET $3',
+        'SELECT id,title,updated_at FROM ai_conversations WHERE user_id=$1 AND agent_id=$2 AND archived_at IS NULL ORDER BY updated_at DESC,id LIMIT 25 OFFSET $3',
         [userId, agentId, offset],
       );
     case 'get_conversation_history':

@@ -1,3 +1,4 @@
+import { readStream } from './chat-stream.js';
 import { randomBytes } from 'node:crypto';
 
 export const AI_PROVIDERS = Object.freeze({
@@ -14,6 +15,7 @@ export async function chat(
   timeoutMs,
   tool,
   meter,
+  stream = null,
 ) {
   const anthropic = provider === 'anthropic';
   const headers = {
@@ -34,7 +36,9 @@ export async function chat(
       : [{ type: 'function', function: { name, description, parameters } }];
     if (tool.required) body.tool_choice = anthropic ? { type: 'tool', name } : { type: 'function', function: { name } };
   }
-  const signal = AbortSignal.timeout(Math.min(180000, timeoutMs));
+  const timeout = AbortSignal.timeout(Math.min(180000, timeoutMs));
+  const signal = stream ? AbortSignal.any([timeout, stream.signal]) : timeout;
+  if (stream) body.stream = true;
   const result = { model, provider, inputTokens: 0, outputTokens: 0, costMicrousd: 0 };
   for (let turn = 0; turn < 2; turn++) {
     const payload = JSON.stringify(body);
@@ -52,7 +56,10 @@ export async function chat(
         signal,
       });
       if (!response.ok) throw Error('HTTP ' + response.status);
-      const data = await response.json();
+      const data =
+        stream && response.headers.get('content-type')?.includes('text/event-stream')
+          ? await readStream(response, anthropic, stream.publish)
+          : await response.json();
       const u = data.usage;
       const input = u?.input_tokens ?? u?.prompt_tokens,
         output = u?.output_tokens ?? u?.completion_tokens;

@@ -1,0 +1,31 @@
+# Customer AI Workspace
+
+Open **AI Workspace** in the customer dashboard. Pick an activated assistant, select a thread or start a new chat, and send a message. The conversation URL includes the agent and conversation identifiers for reload. Authentication still uses the member session. Search looks across titles, prompts and answers for the selected agent.
+
+## How requests run
+
+- The chat routes live under `/api/member/studio/chat`. The existing execution queue validates user ownership, published subscription, activation, plan slots, concurrency and credit availability. A request UUID deduplicates retries. A project reserves the conversation until the coordinator finishes or the customer stops it.
+- The customer approves specialists by selecting them before sending. Recommendations rank matches against the active roster and do not start work. The existing project worker checks access, runs each selected role once and combines the findings. Review contributions, matched quotations and warnings before saving a report.
+- One assistant can receive up to three indexed documents and one explicitly selected integration read. The worker uses bounded excerpts, checks ownership again and passes authorised context to the native gateway. The account holder can inspect the read result in the thread. Teams share authorised Brain context. Direct file attachments and integration reads are limited to individual requests.
+- Text streams through the gateway and worker to authenticated NDJSON snapshots. Reopening an active thread reconnects. Conversation history polling provides a fallback. Stop cancels queued and running tasks. An interrupted stream may end before final provider metering arrives. No token counts are estimated for those missing usage events.
+- Saving a memory requires a customer action. Users can review, edit and remove agent memories or open shared profile and document settings. Deleting a conversation clears its messages, partial replies, integration output and chat drafts. Billing, independent project results, email logs, saved memories and uploaded Brain documents have separate lifecycles.
+- Draft email from a completed reply. Review the exact recipient, subject and body. Approval is single use and expires after 30 minutes. The trial restricts recipients to the account email. Scheduled briefings support one-time, daily and weekly runs. Email delivery requires explicit opt-in. Check Automation for run and email status. A sent status means acceptance. A delivery event requires the existing Resend webhook.
+- Markdown disables raw HTML and remote images. Voice input depends on browser speech recognition and microphone permission. Use the text composer when unavailable.
+
+## Release checks
+
+Apply the normal server migration, which includes `server/src/db/chat.sql`. Run the API, worker and enabled scheduler with the existing database, model credentials, integration encryption and email configuration. This feature adds no environment variables.
+
+Run from the repository root with project dependencies installed.
+
+```powershell
+npm.cmd --prefix client run build
+node server/test/native-chat.js
+node server/test/chat-stream.js
+node server/test/run-integration.js
+$env:BRAIN_BROWSER='1'
+$env:NAV_TEST='1'
+node server/test/brain.js
+```
+
+The local tests isolate account data in a disposable database and substitute provider responses and outbound email. Browser coverage requires Edge or a Playwright Chromium channel selected with BRAIN_BROWSER_CHANNEL. Check all three live model tool probes and separately verify an authorised test email and delivery event before certifying production.

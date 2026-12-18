@@ -1,5 +1,12 @@
 # CHANGELOG.md - Development Milestones and Changes
 
+## Customer Workspace chat
+
+- Added authenticated chat streams, conversation search and lifecycle controls, Markdown, browser dictation and document selection.
+- Connected the active roster and existing orchestration worker to a shared chat with customer-approved collaboration, progress and per-agent results.
+- Added scoped integration reads, editable Business Brain memories, scheduled briefings and single-use approval of email drafts.
+- Added an additive chat migration and tests covering streaming, account boundaries, workflow actions and browser controls. See [Workspace chat](WORKSPACE-CHAT.md).
+
 ## Subscription workforce and Ghost Intelligence
 
 - Restricted native inference to three verified families, removed customer overrides and added tool round trips, per-customer metering and server-only activation checks.
@@ -618,3 +625,7 @@ For support, refer to:
 - PROJECT_CONTEXT.md - For business context
 - DEPLOYMENT_GUIDE.md - For deployment issues
 - TESTING_AND_VERIFICATION.md - For testing procedures
+# Super Admin agent setup analysis
+
+- Added folder and ZIP selection, structured Ghost Intelligence analysis, private draft approval, sandbox previews, integration configuration checks, and explicit marketplace publishing.
+- Uploaded scripts remain untrusted source and are never executed; integration configuration checks do not claim live customer access.

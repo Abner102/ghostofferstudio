@@ -1,5 +1,13 @@
 # CURRENT_PROJECT_STATUS.md - Development Status Report
 
+## Customer AI Workspace
+
+The [chat implementation and verification guide](WORKSPACE-CHAT.md) covers the customer interface, worker, conversation storage, approvals and deployment checks. Local testing uses provider and delivery fixtures. Production readiness requires separate live checks of the three model connections, worker, scheduler and email delivery.
+
+## Super Admin Agent Setup Centre
+
+The Agent Repository accepts native folder selections and ZIP packages for structured Ghost Intelligence analysis. Super Admin can review detected responsibilities, workflows, onboarding, integrations, permissions, files and warnings, save an approved private draft, run sandbox previews, check provider configuration, and explicitly publish an agent. Uploaded scripts are never executed. Integration configuration checks do not establish customer OAuth access or perform live external actions.
+
 ## Workforce and native inference
 
 The [workforce report](WORKFORCE-RELEASE.md) supersedes older model and credential guidance. Treat live inference as unverified until all three provider checks succeed on the deployed service. Existing billing and MCP clients retain separate entitlements.

@@ -75,6 +75,7 @@ export function createApp() {
   const uploadBody=express.json({limit:'8mb',inflate:false});
   const uploadLimit=rateLimit({windowMs:60000,limit:20});
   app.post('/api/admin/ghost-ai/brain/import',uploadLimit,requireAuth,requireSuperAdmin,uploadBody);
+  app.post('/api/admin/ghost-ai/brain/setup/analyze',uploadLimit,requireAuth,requireSuperAdmin,uploadBody);
   app.post('/api/admin/ghost-ai/brain/versions/:id/edit',uploadLimit,requireAuth,requireSuperAdmin,uploadBody);
   app.post('/api/member/brain/tools/upload_business_document',uploadLimit,requireAuth,uploadBody);
   app.post(['/mcp','/api/mcp/openai','/api/mcp/claude','/api/mcp/client'],uploadBody);

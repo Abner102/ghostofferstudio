@@ -1,3 +1,4 @@
+import workspaceChat from './workspace-chat.js';
 import { startProject, decideProject } from '../services/projects.js';
 import { workforce } from '../services/workforce.js';
 import { brand, tierFor } from '../services/intelligence.js';
@@ -45,6 +46,7 @@ for (const router of [studio, adminStudio])
     res.set('Cache-Control', 'private,no-store');
     next();
   });
+studio.use('/chat',workspaceChat);
 function post(router, path, schema, fn) {
   router.post(
     path,
@@ -97,6 +99,11 @@ studio.get(
     );
     res.json({
       ...info,
+      running: await rows(
+        `SELECT e.id,a.name,e.status,left(coalesce(e.request_data->'chat'->>'objective',e.request_data->>'task'),120) AS title
+        FROM ai_agent_executions e JOIN ai_agents a ON a.id=e.agent_id
+        WHERE e.user_id=$1 AND e.status IN ('queued','running') AND ai_access_basis(e.subscription_id) IS NOT NULL
+        ORDER BY e.created_at DESC LIMIT 25`,[user]),
       projects: await rows(
         'SELECT id,objective,state,plan,step,results,issue,email_status,created_at FROM studio_projects WHERE user_id=$1 ORDER BY created_at DESC LIMIT 20',
         [user],

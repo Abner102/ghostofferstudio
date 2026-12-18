@@ -20,7 +20,7 @@ export class ApiError extends Error {
 }
 
 /** Calls the API. Throws ApiError with the server's message on failure. */
-export async function api(path, { method = 'GET', body, signal } = {}) {
+export async function api(path, { method = 'GET', body, signal, onFrame } = {}) {
   const token = getToken();
   let res;
   try {
@@ -36,6 +36,21 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   } catch (err) {
     if (err.name === 'AbortError') throw err;
     throw new ApiError(0, 'Cannot reach the server. Check your internet connection and try again.');
+  }
+  if(onFrame&&res.ok){
+    const reader=res.body.getReader(),decoder=new TextDecoder();
+    let pending='';
+    try{
+      while(true){
+        const {value,done}=await reader.read();
+        pending+=decoder.decode(value,{stream:!done});
+        const lines=pending.split('\n');pending=lines.pop();
+        for(const line of lines)if(line.trim())onFrame(JSON.parse(line));
+        if(done)break;
+      }
+      if(pending.trim())onFrame(JSON.parse(pending));
+    }finally{reader.releaseLock()}
+    return;
   }
   const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) {
