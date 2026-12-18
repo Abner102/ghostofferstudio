@@ -337,6 +337,7 @@ Update Paystack dashboard to use your Vercel URL for redirects.
 
 **Possible Causes:**
 - Schema already applied
+- A live application query holds locks while the rolling deploy applies DDL
 - Migration syntax error
 - Database permissions issue
 - Advisory lock stuck
@@ -347,6 +348,8 @@ Update Paystack dashboard to use your Vercel URL for redirects.
 3. Check database user permissions
 4. Clear advisory lock if stuck
 5. Manually run migration: `npm run migrate`
+
+PostgreSQL deadlocks (`40P01`) during startup are retried after rollback up to four times. Other migration errors still stop startup and require investigation.
 
 ### Frontend Issues
 

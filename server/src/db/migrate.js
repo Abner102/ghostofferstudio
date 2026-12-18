@@ -16,9 +16,10 @@ import { config, VVIP_PRICE_KOBO } from '../config.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export async function migrate({ log = console.log } = {}) {
+export async function migrate({ log = console.log, retry = 0 } = {}) {
   const sql = await readFile(path.join(here, 'schema.sql'), 'utf8');
   const client = await pool.connect();
+  let retryDeadlock = false;
   try {
     await client.query('BEGIN');
     // Multiple app instances can start against the same database during a deploy. Serialize
@@ -137,9 +138,19 @@ export async function migrate({ log = console.log } = {}) {
     log('[migrate] schema and defaults are up to date');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
-    throw err;
+    if (err.code === '40P01' && retry < 4) {
+      retryDeadlock = true;
+      log(`[migrate] database deadlock; retrying the rolled-back migration (${retry + 1}/4)`);
+    } else {
+      throw err;
+    }
   } finally {
     client.release();
+  }
+  if (retryDeadlock) {
+    const backoff = 500 * 2 ** retry + Math.floor(Math.random() * 250);
+    await new Promise((resolve) => setTimeout(resolve, backoff));
+    return migrate({ log, retry: retry + 1 });
   }
 }
 

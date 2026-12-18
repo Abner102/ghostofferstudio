@@ -1,5 +1,9 @@
 # CHANGELOG.md - Development Milestones and Changes
 
+## Deployment migration deadlock recovery
+
+- Retry the complete rolled-back schema migration up to four times when PostgreSQL reports a deadlock, with short exponential backoff. Other migration errors still fail immediately.
+
 ## Customer Workspace chat
 
 - Added authenticated chat streams, conversation search and lifecycle controls, Markdown, browser dictation and document selection.
