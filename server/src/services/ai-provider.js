@@ -59,6 +59,10 @@ export function modelCredentials(row) {
   return apiKey && Object.hasOwn(AI_PROVIDERS, row.provider) ? { ...row, apiKey } : null;
 }
 
+export function selectUsableNativeModel(models, allowedProviders) {
+  return models.find((model) => model.enabled && allowedProviders.includes(model.provider) && modelCredentials(model)) || null;
+}
+
 export const nativeModels = `SELECT m.*,t.code FROM studio_tier_models t JOIN studio_models m ON m.id=t.model_id
  WHERE tier_model_valid(t.code,m.provider,m.model)`;
 export async function workspaceModel(pass) {

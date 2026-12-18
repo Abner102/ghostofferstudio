@@ -25,9 +25,14 @@ Object.assign(process.env, {
 });
 const { pool, query } = await import('../src/db/pool.js');
 const { migrate, retryableMigrationError } = await import('../src/db/migrate.js');
+const { selectUsableNativeModel } = await import('../src/services/ai-provider.js');
 assert.equal(retryableMigrationError({ code: '40P01' }), true, 'deadlocks retry after rollback');
 assert.equal(retryableMigrationError({ code: '55P03' }), true, 'lock timeouts retry after rollback');
 assert.equal(retryableMigrationError({ code: '23505' }), false, 'other database errors are not retried');
+assert.equal(selectUsableNativeModel([
+  { code: 'premium', provider: 'anthropic', enabled: false },
+  { code: 'pro', provider: 'openrouter', enabled: true },
+], ['openrouter'])?.code, 'pro', 'setup analysis falls back to an enabled configured native tier');
 const { createApp } = await import('../src/app.js');
 const { signToken } = await import('../src/middleware/auth.js');
 const { indexDocument } = await import('../src/services/business-brain.js');

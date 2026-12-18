@@ -1,5 +1,10 @@
 # CHANGELOG.md - Development Milestones and Changes
 
+## Agent setup analysis model fallback
+
+- Select the highest-priority enabled, permitted native Ghost Intelligence model with server credentials for Super Admin setup analysis, falling back across configured tiers instead of requiring Premium.
+- Return a specific setup configuration message when no eligible server model is available.
+
 ## Deployment migration deadlock recovery
 
 - Avoid long lock waits during rolling deploys, then retry the complete rolled-back migration up to ten times for PostgreSQL deadlocks and lock timeouts with capped backoff. Other migration errors still fail immediately.
