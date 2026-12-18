@@ -8,6 +8,7 @@ import { processAnnouncements } from './announcements.js';
 import { processContentJobs } from './content-videos.js';
 import { audienceForTier, formatDateTime, notifyFromRule, processDueNotifications } from './notifications.js';
 import { processAnnouncementPushes } from './push.js';
+import { checkUpcomingRenewals, processPendingReminders } from './renewal-scheduler.js';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -79,7 +80,9 @@ export async function runSchedulerTick() {
   const announcements = await processAnnouncements();
   const announcementPushes = await processAnnouncementPushes().catch((err) => { console.error('[push] announcements', err.message); return 0; });
   const campaigns = await processCampaigns();
-  return { reminders, ...due, content, announcements, announcementPushes, campaigns };
+  const renewalCheck = await checkUpcomingRenewals().catch((err) => { console.error('[renewal] check failed', err.message); return 0; });
+  const renewalProcess = await processPendingReminders().catch((err) => { console.error('[renewal] process failed', err.message); return 0; });
+  return { reminders, ...due, content, announcements, announcementPushes, campaigns, renewalCheck, renewalProcess };
 }
 
 let timer = null;
