@@ -1,3 +1,7 @@
+import { passFor, storefront, meterMcp,currentPass } from '../services/studio-billing.js';
+import {assignments,integrationState} from '../services/agent-access.js';
+import {audit} from '../services/audit.js';
+import {isFeatureEnabled} from '../services/settings.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
@@ -6,8 +10,7 @@ import { config } from '../config.js';
 import { query, withTransaction } from '../db/pool.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ah, badRequest, forbidden, HttpError, notFound } from '../utils/http.js';
-import { agentDetailsForMember, enqueueAgentExecution, getAgentExecution, customerUsage, configureAgentForMember, activateAgentForMember } from '../services/agent-engine.js';
-import { customerSubscriptions } from '../services/agent-billing.js';
+import { toolSet, runTool, logEvent, scopes as supportedScopes } from '../services/brain-tools.js';
 
 const router = Router();
 const sha = (value) => crypto.createHash('sha256').update(value).digest('hex');
@@ -16,12 +19,14 @@ const issuer = () => config.mcp.issuerUrl.replace(/\/$/, '');
 const resources = {
   openai: `${issuer()}/mcp`,
   legacyOpenai: `${issuer()}/api/mcp/openai`,
+  mcp: `${issuer()}/api/mcp/client`,
   claude: `${issuer()}/api/mcp/claude`,
 };
-const supportedScopes = ['agents:read', 'agents:run', 'agents:configure', 'subscriptions:read'];
+const defaultScopes = supportedScopes.slice(0,4);
 
 function providerForResource(resource) {
   if (resource === resources.openai || resource === resources.legacyOpenai) return 'openai';
+  if (resource === resources.mcp) return 'mcp';
   if (resource === resources.claude) return 'claude';
   return null;
 }
@@ -96,24 +101,41 @@ router.get('/authorize', ah(async (req, res) => {
   try { client = await oauthClient(clientId); } catch { return oauthError(res, 400, 'invalid_client', 'OAuth client metadata could not be loaded.'); }
   if (!client || !client.redirect_uris.includes(redirectUri)) return oauthError(res, 400, 'invalid_request', 'Unknown client or redirect URI.');
   if (!providerForResource(resource) || !/^[A-Za-z0-9_-]{43,128}$/.test(challenge) || method !== 'S256' || state.length > 500) return res.redirect(appendRedirect(redirectUri, { error: 'invalid_request', state, iss: issuer() }));
+  const requested=String(req.query.scope || supportedScopes.join(' ')).trim().split(/\s+/);
+  if(requested.some(s=>!supportedScopes.includes(s))) return res.redirect(appendRedirect(redirectUri,{error:'invalid_scope',state}));
   const target = new URL(`${config.frontendUrl}/oauth/authorize`);
-  for (const [key, value] of Object.entries({ client_id: clientId, client_name: client.client_name, redirect_uri: redirectUri, resource, code_challenge: challenge, code_challenge_method: method, state })) target.searchParams.set(key, value);
+  for (const [key, value] of Object.entries({ client_id: clientId, scope:requested.join(' '), client_name: client.client_name, redirect_uri: redirectUri, resource, code_challenge: challenge, code_challenge_method: method, state })) target.searchParams.set(key, value);
   res.redirect(target.toString());
+}));
+
+router.get('/access',requireAuth,ah(async(req,res)=>{
+  const {rows:[client]}=await query('SELECT client_name,redirect_uris FROM oauth_clients WHERE client_id=$1',[String(req.query.client_id||'')]);
+  if(!client?.redirect_uris.includes(req.query.redirect_uri) || !providerForResource(req.query.resource))throw badRequest('Restart the connection from your AI app.');
+  const agents=await assignments(req.user.id);
+  const {rows:catalog}=await query(`SELECT a.id,a.name,a.price_minor,a.billing_period,a.currency,a.included_tier,a.plan_only,
+    p.price_kobo AS plan_price,p.currency AS plan_currency FROM ai_agents a LEFT JOIN membership_plans p ON a.included_tier=p.tier
+    WHERE a.status='published' AND a.sales_mode='individual' ORDER BY a.name`);
+  const plans={vip:await isFeatureEnabled('vip_purchase'),vvip:await isFeatureEnabled('vvip_purchase')};
+  res.set('Cache-Control','no-store').json({studio:await storefront(req.user.id),client_name:client.client_name,agents,integration:integrationState(agents),plans,catalog:catalog.filter(a=>!agents.some(x=>x.agent_id===a.id))});
 }));
 
 router.post('/authorize', requireAuth, ah(async (req, res) => {
   const body = z.object({ client_id: z.string(), redirect_uri: z.string(), resource: z.string(), code_challenge: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/), code_challenge_method: z.literal('S256'), state: z.string().max(500).default(''), scopes: z.array(z.enum(supportedScopes)).optional(), approved: z.boolean() }).parse(req.body);
   const { rows } = await query('SELECT * FROM oauth_clients WHERE client_id = $1', [body.client_id]);
+  if (body.approved && body.scopes?.length===0) throw badRequest('Select a permission.');
   if (!rows.length || !rows[0].redirect_uris.includes(body.redirect_uri) || !providerForResource(body.resource)) throw badRequest('The connection request is invalid. Please restart setup in your AI app.');
   if (!body.approved) return res.json({ redirect: appendRedirect(body.redirect_uri, { error: 'access_denied', state: body.state, iss: issuer() }) });
-  const provider = providerForResource(body.resource) === 'openai' ? 'chatgpt' : 'claude';
-  const scopes = [...new Set(body.scopes || supportedScopes)];
+  const provider = providerForResource(body.resource) === 'openai' ? 'chatgpt' : providerForResource(body.resource);
+  const scopes = [...new Set(body.scopes || defaultScopes)];
+  if(!await passFor(req.user.id,'mcp'))throw forbidden('Activate your Ghost Offers MCP subscription before connecting.');
+  const active=await assignments(req.user.id);
   const result = await withTransaction(async (client) => {
-    const { rows: connection } = await client.query(`INSERT INTO mcp_connections (user_id, provider, oauth_client_id, scopes) VALUES ($1,$2,$3,$4) RETURNING id`, [req.user.id, provider, body.client_id, scopes]);
+    const { rows: connection } = await client.query(`INSERT INTO mcp_connections (user_id, provider, oauth_client_id, scopes,account_version) VALUES ($1,$2,$3,$4,$5) RETURNING id`, [req.user.id, provider, body.client_id, scopes,req.user.token_version]);
     const code = crypto.randomBytes(32).toString('base64url');
     await client.query(`INSERT INTO oauth_authorization_codes (code_hash, client_id, user_id, connection_id, resource, redirect_uri, scope, code_challenge, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now()+interval '5 minutes')`, [sha(code), body.client_id, req.user.id, connection[0].id, body.resource, body.redirect_uri, scopes.join(' '), body.code_challenge]);
     return code;
   });
+  await audit(req,'oauth.connected','mcp_connection',null,{provider,scopes,agent_count:active.length});
   res.json({ redirect: appendRedirect(body.redirect_uri, { code: result, state: body.state, iss: issuer() }) });
 }));
 
@@ -124,13 +146,17 @@ router.post('/token', ah(async (req, res) => {
     const accessToken = jwt.sign({ sub: userId, cid: connectionId, client_id: clientId, scope }, config.mcp.tokenSecret, { algorithm: 'HS256', audience: resource, issuer: issuer(), expiresIn: config.mcp.accessTokenSeconds });
     return { access_token: accessToken, token_type: 'Bearer', expires_in: config.mcp.accessTokenSeconds, refresh_token: null, scope };
   };
+  const validGrant=async(client,grant)=>(await client.query(`SELECT 1 FROM mcp_connections c JOIN users u ON u.id=c.user_id
+    WHERE c.id=$1 AND c.user_id=$2 AND c.oauth_client_id=$3 AND c.status='active' AND u.is_active
+    AND EXISTS(SELECT 1 FROM studio_passes WHERE user_id=u.id AND (kind='mcp' OR (kind='workspace' AND plan->'options'->>'include_mcp'='true')) AND ${currentPass})
+    AND (c.account_version IS NULL OR c.account_version=u.token_version) FOR SHARE OF c`,[grant.connection_id,grant.user_id,grant.client_id])).rowCount;
   if (body.grant_type === 'authorization_code') {
     if (!body.code || !body.redirect_uri || !body.code_verifier || !/^[A-Za-z0-9._~-]{43,128}$/.test(body.code_verifier)) return oauthError(res, 400, 'invalid_grant', 'Invalid code or PKCE verifier.');
     const digest = base64url(crypto.createHash('sha256').update(body.code_verifier).digest());
     const output = await withTransaction(async (client) => {
       const { rows } = await client.query('SELECT * FROM oauth_authorization_codes WHERE code_hash = $1 FOR UPDATE', [sha(body.code)]);
       const code = rows[0];
-      if (!code || code.used_at || code.expires_at <= new Date() || code.client_id !== body.client_id || code.redirect_uri !== body.redirect_uri || code.code_challenge !== digest || body.resource !== code.resource) return null;
+      if (!code || code.used_at || code.expires_at <= new Date() || code.client_id !== body.client_id || code.redirect_uri !== body.redirect_uri || code.code_challenge !== digest || body.resource !== code.resource || !await validGrant(client,code)) return null;
       await client.query('UPDATE oauth_authorization_codes SET used_at = now() WHERE code_hash = $1', [sha(body.code)]);
       const refresh = crypto.randomBytes(48).toString('base64url');
       await client.query(`INSERT INTO oauth_refresh_tokens (token_hash, client_id, user_id, connection_id, resource, scope, expires_at) VALUES ($1,$2,$3,$4,$5,$6,now()+($7::int * interval '1 day'))`, [sha(refresh), code.client_id, code.user_id, code.connection_id, code.resource, code.scope, config.mcp.refreshTokenDays]);
@@ -143,7 +169,7 @@ router.post('/token', ah(async (req, res) => {
   const output = await withTransaction(async (client) => {
     const { rows } = await client.query('SELECT * FROM oauth_refresh_tokens WHERE token_hash = $1 FOR UPDATE', [sha(body.refresh_token)]);
     const token = rows[0];
-    if (!token || token.revoked_at || token.expires_at <= new Date() || token.client_id !== body.client_id || body.resource !== token.resource) return null;
+    if (!token || token.revoked_at || token.expires_at <= new Date() || token.client_id !== body.client_id || body.resource !== token.resource || !await validGrant(client,token)) return null;
     const next = crypto.randomBytes(48).toString('base64url');
     await client.query('UPDATE oauth_refresh_tokens SET revoked_at = now(), replaced_by_hash = $2 WHERE token_hash = $1', [sha(body.refresh_token), sha(next)]);
     await client.query(`INSERT INTO oauth_refresh_tokens (token_hash, client_id, user_id, connection_id, resource, scope, expires_at) VALUES ($1,$2,$3,$4,$5,$6,now()+($7::int * interval '1 day'))`, [sha(next), token.client_id, token.user_id, token.connection_id, token.resource, token.scope, config.mcp.refreshTokenDays]);
@@ -159,52 +185,18 @@ async function authenticateMcp(req, res, next) {
   const resource = req.mcpResource || resources[provider];
   if (!resource || !providerForResource(resource)) return res.status(404).json({ error: 'MCP provider not found.' });
   const challenge = `Bearer resource_metadata="${metadataPathForResource(resource)}", scope="${supportedScopes.join(' ')}"`;
-  if (!token) { res.set('WWW-Authenticate', challenge); return res.status(401).json({ error: 'Unauthorized' }); }
+  if (!token || !/^Bearer /i.test(req.headers.authorization)) { res.set('WWW-Authenticate', challenge); return res.status(401).json({ error: 'Unauthorized' }); }
   try {
     const claims = jwt.verify(token, config.mcp.tokenSecret, { algorithms: ['HS256'], issuer: issuer(), audience: resource });
-    const { rows } = await query(`SELECT c.id, c.user_id, c.scopes, c.oauth_client_id FROM mcp_connections c JOIN users u ON u.id=c.user_id WHERE c.id=$1 AND c.user_id=$2 AND c.status='active' AND u.is_active`, [claims.cid, claims.sub]);
+    const { rows } = await query(`SELECT c.id, c.user_id, c.scopes, c.oauth_client_id FROM mcp_connections c JOIN users u ON u.id=c.user_id WHERE c.id=$1 AND c.user_id=$2 AND c.status='active' AND u.is_active AND c.oauth_client_id=$3 AND (c.account_version IS NULL OR c.account_version=u.token_version)`, [claims.cid, claims.sub,claims.client_id]);
     if (!rows.length) throw new Error('revoked');
-    req.mcp = { ...rows[0], resource, scope: String(claims.scope || '').split(' ') };
+    req.mcp = { ...rows[0], resource, scope: String(claims.scope || '').split(' ').filter(s=>rows[0].scopes.includes(s)) };
     await query('UPDATE mcp_connections SET last_seen_at=now() WHERE id=$1', [claims.cid]);
     next();
   } catch {
+    await logEvent('authenticate','invalid');
     res.set('WWW-Authenticate', `${challenge}, error="invalid_token", error_description="The access token is invalid or expired."`);
     res.status(401).json({ error: 'invalid_token' });
-  }
-}
-
-const toolScopes = {
-  list_available_agents: ['agents:read'], get_agent_details: ['agents:read'], get_customer_subscriptions: ['subscriptions:read'],
-  configure_agent: ['agents:configure'], activate_agent: ['agents:run'], pause_agent: ['agents:run'], run_agent: ['agents:run'],
-  get_agent_status: ['agents:read'], retrieve_agent_results: ['agents:read'], get_agent_usage: ['agents:read'],
-};
-const tool = (name, description, properties = {}, required = []) => ({ name, description, inputSchema: { type: 'object', properties, required, additionalProperties: false }, _meta: { securitySchemes: [{ type: 'oauth2', scopes: toolScopes[name] || [] }] } });
-const toolSet = [
-  tool('list_available_agents', 'Browse published Ghost Offers Studio agents.', { search: { type: 'string' } }),
-  tool('get_agent_details', 'Get listing information for an agent.', { agent_id: { type: 'string' } }, ['agent_id']),
-  tool('get_customer_subscriptions', 'List your agent subscriptions and setup status.'),
-  tool('configure_agent', 'Save your setup questionnaire answers for an agent.', { agent_id: { type: 'string' }, answers: { type: 'object' } }, ['agent_id', 'answers']),
-  tool('activate_agent', 'Activate an agent after setup is complete.', { agent_id: { type: 'string' } }, ['agent_id']),
-  tool('pause_agent', 'Pause an active agent.', { agent_id: { type: 'string' } }, ['agent_id']),
-  tool('run_agent', 'Submit a task to an active subscribed agent.', { agent_id: { type: 'string' }, task: { type: 'string' } }, ['agent_id', 'task']),
-  tool('get_agent_status', 'Check an execution status and retrieve its completed result.', { execution_id: { type: 'string' } }, ['execution_id']),
-  tool('retrieve_agent_results', 'Retrieve the result for one of your completed agent executions.', { execution_id: { type: 'string' } }, ['execution_id']),
-  tool('get_agent_usage', 'Review agent usage and execution totals.'),
-];
-async function runTool(name, args, userId, provider) {
-  const agentId = args.agent_id;
-  switch (name) {
-    case 'list_available_agents': { const { rows } = await query(`SELECT id,slug,name,description,icon,cover_url,capabilities,price_minor,yearly_price_minor,currency,billing_period FROM ai_agents WHERE status='published' AND ($1='' OR name ILIKE $2 OR description ILIKE $2) ORDER BY name LIMIT 100`, [String(args.search || ''), `%${String(args.search || '').slice(0,100)}%`]); return rows; }
-    case 'get_agent_details': { const item = await agentDetailsForMember(agentId, userId); if (!item) throw notFound('Agent not found.'); return item; }
-    case 'get_customer_subscriptions': return customerSubscriptions(userId);
-    case 'configure_agent': return configureAgentForMember({ userId, agentId, answers: args.answers });
-    case 'activate_agent': return activateAgentForMember(userId, agentId, true);
-    case 'pause_agent': return activateAgentForMember(userId, agentId, false);
-    case 'run_agent': return enqueueAgentExecution({ userId, agentId, source: provider === 'claude' ? 'claude' : 'chatgpt', task: args.task });
-    case 'get_agent_status': { const result = await getAgentExecution(userId, args.execution_id); if (!result) throw notFound('Execution not found.'); return result; }
-    case 'retrieve_agent_results': { const result = await getAgentExecution(userId, args.execution_id); if (!result) throw notFound('Execution not found.'); return { id: result.id, status: result.status, result: result.status === 'succeeded' ? result.result_data : null }; }
-    case 'get_agent_usage': return customerUsage(userId);
-    default: throw badRequest('Unknown tool.');
   }
 }
 
@@ -212,45 +204,74 @@ async function handleMcp(req, res) {
   const provider = providerForResource(req.mcp.resource);
   const acceptedTypes = String(req.headers.accept || '').split(',').map((part) => part.split(';')[0].trim().toLowerCase());
   if (!acceptedTypes.includes('application/json') || !acceptedTypes.includes('text/event-stream')) return res.status(406).json({ error: 'MCP Streamable HTTP clients must accept application/json and text/event-stream.' });
-  const version = req.headers['mcp-protocol-version'] || '2025-03-26';
-  const { jsonrpc, id, method, params = {} } = z.object({ jsonrpc: z.literal('2.0'), id: z.union([z.string(), z.number(), z.null()]).optional(), method: z.string(), params: z.record(z.string(), z.unknown()).optional() }).parse(req.body);
+  const versions=['2025-11-25','2025-06-18','2025-03-26'];
+  const header=req.headers['mcp-protocol-version'];
+  if(header && !versions.includes(header)) return res.status(400).json({error:'Unsupported MCP version.'});
+  const preferred=req.body?.params?.protocolVersion;
+  const version=req.body?.method==='initialize' ? (versions.includes(preferred)?preferred:versions[0]) : header || '2025-03-26';
+  const rpc = z.object({ jsonrpc: z.literal('2.0'), id: z.union([z.string(), z.number().int()]).optional(), method: z.string(), params: z.record(z.string(), z.unknown()).optional() }).safeParse(req.body);
+  if (!rpc.success) return res.status(400).json({jsonrpc:'2.0',id:null,error:{code:-32600,message:'Invalid Request'}});
+  const {id,method,params={}}=rpc.data;
+  try { await meterMcp(req.mcp.user_id); }
+  catch(err){
+    if(!(err instanceof HttpError))throw err;
+    await logEvent('mcp.quota',String(err.status),req.mcp);
+    return res.status(err.status).json({error:err.message});
+  }
+  if(method!=='tools/call') await logEvent(['initialize','tools/list','ping'].includes(method)?method:'other','received',req.mcp);
+  if (id===undefined) return res.status(202).end();
   res.set('MCP-Protocol-Version', version);
   if (method === 'notifications/initialized' || method === 'notifications/cancelled') return res.status(202).end();
   let result;
   try {
-    if (method === 'initialize') result = { protocolVersion: version, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'ghost-offers-studio', version: '1.0.0' }, instructions: 'Ghost Offers Studio private AI agent marketplace. ChatGPT connections require an eligible OpenAI workspace plan; Claude remote MCP availability depends on the user’s Claude plan.' };
+    if (method === 'initialize') result = { protocolVersion: version, capabilities: { tools: { listChanged: false },resources:{} }, serverInfo: { name: 'ghost-offers-studio', version: '1.0.0' }, instructions: 'Use list_available_agents and list_conversations. Send only the relevant user request. Poll get_task_results after submitting a job. Connections do not include model credits.' };
     else if (method === 'ping') result = {};
-    else if (method === 'tools/list') result = { tools: toolSet };
+    else if(method==='resources/list'||method==='resources/read'){
+      const invoke=(name,args)=>runTool(name,args,req.mcp.user_id,provider==='openai'?'chatgpt':provider,req.mcp.scope,req.mcp.id);
+      if(method==='resources/list'){
+        const agents=await invoke('list_available_agents',{});
+        result={resources:agents.map(a=>({uri:'ghost://agents/'+a.id,name:a.name,mimeType:'application/json'}))};
+      }else{
+        const match=/^ghost:\/\/agents\/([a-f0-9-]+)$/.exec(params.uri||'');
+        if(!match)throw badRequest('Unknown agent.');
+        const data=await invoke('get_agent_instructions',{agent_id:match[1]});
+        result={contents:[{uri:params.uri,mimeType:'application/json',text:JSON.stringify(data)}]};
+      }
+    }
+    else if (method === 'tools/list') result = { tools: toolSet.filter(t=>t._meta.securitySchemes[0].scopes.every(scope=>req.mcp.scope.includes(scope))) };
     else if (method === 'tools/call') {
-      const args = params.arguments || {};
-      if (!toolSet.some((entry) => entry.name === params.name)) throw badRequest('Unknown MCP tool.');
-      const requiredScope = ['list_available_agents', 'get_agent_details', 'get_agent_status', 'retrieve_agent_results', 'get_agent_usage'].includes(params.name) ? 'agents:read'
-        : params.name === 'get_customer_subscriptions' ? 'subscriptions:read'
-          : params.name === 'configure_agent' ? 'agents:configure' : 'agents:run';
-      if (!req.mcp.scope.includes(requiredScope)) throw forbidden(`This connection was not granted ${requiredScope}. Reconnect it to grant access.`);
-      try { result = { content: [{ type: 'text', text: JSON.stringify(await runTool(params.name, args, req.mcp.user_id, provider)) }], isError: false }; }
-      catch (error) { result = { content: [{ type: 'text', text: error instanceof HttpError ? error.message : 'Agent tool failed. Please retry or contact Ghost Offers Studio support.' }], isError: true }; }
+      const known=toolSet.some(t=>t.name===params.name);
+      const operation=known ? params.name : 'unknown';
+      try {
+        const output=await runTool(params.name,params.arguments ?? {},req.mcp.user_id,provider==='openai'?'chatgpt':provider,req.mcp.scope,req.mcp.id);
+        result={content:[{type:'text',text:JSON.stringify(output)}],structuredContent:Array.isArray(output)?{items:output}:output,isError:false};
+        await logEvent(operation,'ok',req.mcp);
+      } catch(error) {
+        await logEvent(operation,error instanceof HttpError ? String(error.status) : 'failed',req.mcp);
+        result={content:[{type:'text',text:error instanceof HttpError ? error.message : 'Agent tool failed.'}],isError:true};
+      }
     } else return res.status(400).json({ jsonrpc: '2.0', id: id ?? null, error: { code: -32601, message: 'Method not found.' } });
   } catch (error) {
-    return res.status(400).json({ jsonrpc: '2.0', id: id ?? null, error: { code: -32602, message: error.message || 'Invalid request.' } });
+    return res.status(400).json({ jsonrpc: '2.0', id: id ?? null, error: { code: -32602, message: error instanceof HttpError ? error.message : 'Invalid request.' } });
   }
   res.json({ jsonrpc: '2.0', id: id ?? null, result });
 }
 
 router.post('/', (req, _res, next) => { req.params.provider = 'openai'; req.mcpResource = resources.openai; next(); }, authenticateMcp, ah(handleMcp));
 router.post('/:provider', (req, _res, next) => {
-  req.mcpResource = req.params.provider === 'openai' ? resources.legacyOpenai : resources[req.params.provider];
+  req.mcpResource = req.params.provider === 'openai' ? resources.legacyOpenai : req.params.provider==='client' ? resources.mcp : resources[req.params.provider];
   next();
 }, authenticateMcp, ah(handleMcp));
 
 router.get('/connections', requireAuth, ah(async (req, res) => {
-  const { rows } = await query(`SELECT id, provider, status, created_at, last_seen_at FROM mcp_connections WHERE user_id=$1 ORDER BY created_at DESC`, [req.user.id]);
+  const { rows } = await query(`SELECT c.id,c.provider,CASE WHEN c.account_version<>$2 THEN 'revoked' ELSE c.status END AS status,c.created_at,c.last_seen_at,c.scopes,o.client_name FROM mcp_connections c JOIN oauth_clients o ON o.client_id=c.oauth_client_id WHERE c.user_id=$1 ORDER BY c.created_at DESC`, [req.user.id,req.user.token_version]);
   res.json({ items: rows });
 }));
 router.delete('/connections/:id', requireAuth, ah(async (req, res) => {
   const { rows } = await query(`UPDATE mcp_connections SET status='revoked', revoked_at=now() WHERE id=$1 AND user_id=$2 RETURNING id`, [req.params.id, req.user.id]);
   if (!rows.length) throw notFound('Connection not found.');
   await query('UPDATE oauth_refresh_tokens SET revoked_at=now() WHERE connection_id=$1 AND revoked_at IS NULL', [req.params.id]);
+  await audit(req,'oauth.revoked','mcp_connection',req.params.id);
   res.json({ ok: true });
 }));
 

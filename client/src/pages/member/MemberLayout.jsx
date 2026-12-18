@@ -10,6 +10,16 @@ import InstallApp from '../../components/InstallApp';
 
 const NAV = [
   ['/dashboard', 'Overview', Home, true],
+  ['/dashboard/ai/workspace','AI Workspace',Sparkles],
+  ['/dashboard/ai/plugins','Plugin marketplace',LayoutGrid],
+  ['/dashboard/ai/plans','Plans & tokens',Crown],
+  ['/dashboard/ai/agents','My AI Agents',Sparkles],
+  ['/dashboard/ai/brain','Business Brain',BookOpen],
+  ['/dashboard/ai/conversations','Conversations',MessageCircleQuestion],
+  ['/dashboard/ai/activity','Agent activity',ClipboardList],
+  ['/dashboard/ai/connections','AI connections',LayoutGrid],
+  ['/dashboard/ai/usage','AI subscriptions',Crown],
+  ['/dashboard/ai/security','Profile & security',Settings],
   ['/dashboard/live', 'Live', Radio],
   ['/dashboard/features', 'All features', LayoutGrid],
   ['/dashboard/agents', 'AI Agent Marketplace', Sparkles],

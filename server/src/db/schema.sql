@@ -935,3 +935,204 @@ CREATE TABLE IF NOT EXISTS oauth_refresh_tokens (
   created_at           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS oauth_refresh_owner_idx ON oauth_refresh_tokens(user_id, client_id, revoked_at);
+
+-- The existing account is the tenant. Versions are immutable, and each turn
+-- reuses the execution row so a result and its conversation cannot diverge.
+CREATE TABLE IF NOT EXISTS ai_versions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  agent_id UUID NOT NULL REFERENCES ai_agents ON DELETE CASCADE,
+  revision INT NOT NULL, author UUID REFERENCES users ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  prompt TEXT NOT NULL, settings JSONB NOT NULL, backend_id TEXT,
+  UNIQUE(agent_id,revision), UNIQUE(agent_id,id)
+);
+CREATE TABLE IF NOT EXISTS ai_sources (
+  version_id UUID NOT NULL REFERENCES ai_versions ON DELETE CASCADE,
+  path TEXT NOT NULL, kind TEXT NOT NULL, digest TEXT NOT NULL, body BYTEA NOT NULL,
+  PRIMARY KEY(version_id,path)
+);
+ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS live_version UUID REFERENCES ai_versions ON DELETE SET NULL;
+CREATE TABLE IF NOT EXISTS ai_brains (
+  user_id UUID PRIMARY KEY REFERENCES users ON DELETE CASCADE,
+  profile JSONB NOT NULL DEFAULT '{}', memory_enabled BOOLEAN NOT NULL DEFAULT true,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS ai_documents (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,
+  name TEXT NOT NULL, body BYTEA NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), started_at TIMESTAMPTZ, indexed_at TIMESTAMPTZ,
+  UNIQUE(user_id,id)
+);
+CREATE INDEX IF NOT EXISTS ai_document_queue ON ai_documents(status,created_at);
+CREATE TABLE IF NOT EXISTS ai_chunks (
+  user_id UUID NOT NULL, document_id UUID NOT NULL, position INT NOT NULL, content TEXT NOT NULL,
+  PRIMARY KEY(document_id,position),
+  FOREIGN KEY(user_id,document_id) REFERENCES ai_documents(user_id,id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS ai_search ON ai_chunks USING gin(to_tsvector('simple',content));
+CREATE INDEX IF NOT EXISTS ai_chunks_owner ON ai_chunks(user_id);
+CREATE TABLE IF NOT EXISTS ai_memories (
+  user_id UUID NOT NULL, agent_id UUID NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(user_id,agent_id,key),
+  FOREIGN KEY(user_id,agent_id) REFERENCES ai_agent_subscriptions(user_id,agent_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS ai_conversations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL, agent_id UUID NOT NULL,
+  title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE(user_id,agent_id,id),
+  FOREIGN KEY(user_id,agent_id) REFERENCES ai_agent_subscriptions(user_id,agent_id) ON DELETE CASCADE
+);
+ALTER TABLE ai_agent_executions ADD COLUMN IF NOT EXISTS conversation_id UUID;
+ALTER TABLE ai_agent_executions ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
+ALTER TABLE ai_agent_executions ADD COLUMN IF NOT EXISTS version_id UUID REFERENCES ai_versions ON DELETE RESTRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS ai_run_once ON ai_agent_executions(user_id,agent_id,idempotency_key);
+CREATE INDEX IF NOT EXISTS ai_turns ON ai_agent_executions(conversation_id,created_at);
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ai_turn_owner') THEN
+    ALTER TABLE ai_agent_executions ADD CONSTRAINT ai_turn_owner FOREIGN KEY(user_id,agent_id,conversation_id)
+      REFERENCES ai_conversations(user_id,agent_id,id);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ai_byok_protocol') THEN
+    ALTER TABLE ai_agent_model_credentials DROP CONSTRAINT IF EXISTS ai_agent_model_credentials_provider_check;
+    ALTER TABLE ai_agent_model_credentials ADD CONSTRAINT ai_byok_protocol
+      CHECK(provider IN ('openai','anthropic','openrouter','groq','together','gemini'));
+  END IF;
+END $$;
+ALTER TABLE ai_agent_subscriptions ADD COLUMN IF NOT EXISTS server_model TEXT;
+ALTER TABLE mcp_connections ADD COLUMN IF NOT EXISTS account_version INT;
+UPDATE mcp_connections c SET account_version=u.token_version FROM users u WHERE u.id=c.user_id AND c.account_version IS NULL;
+ALTER TABLE ai_brains ADD COLUMN IF NOT EXISTS allow_support BOOLEAN NOT NULL DEFAULT false;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ai_execution_channel') THEN
+    ALTER TABLE ai_agent_executions DROP CONSTRAINT IF EXISTS ai_agent_executions_source_check;
+    ALTER TABLE ai_agent_executions ADD CONSTRAINT ai_execution_channel CHECK(source IN ('website','chatgpt','claude','mcp'));
+    ALTER TABLE mcp_connections DROP CONSTRAINT IF EXISTS mcp_connections_provider_check;
+    ALTER TABLE mcp_connections ADD CONSTRAINT ai_connection_channel CHECK(provider IN ('chatgpt','claude','mcp'));
+  END IF;
+END $$;
+CREATE TABLE IF NOT EXISTS ai_provider_policy (
+  provider TEXT PRIMARY KEY, enabled BOOLEAN NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_events (
+  id BIGSERIAL PRIMARY KEY, user_id UUID REFERENCES users ON DELETE SET NULL,
+  connection_id UUID REFERENCES mcp_connections ON DELETE SET NULL,
+  operation TEXT NOT NULL, outcome TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ai_events_time ON ai_events(created_at DESC);
+CREATE TABLE IF NOT EXISTS ai_retention (
+  singleton BOOLEAN PRIMARY KEY DEFAULT true CHECK(singleton), days INTEGER CHECK(days >= 30)
+);
+-- Supabase browser roles must never read the private API tables directly.
+DO $$ DECLARE r record; BEGIN
+  FOR r IN SELECT tablename FROM pg_tables WHERE schemaname=current_schema()
+    AND tablename IN ('ai_agent_folders','ai_agents','ai_agent_questionnaires','ai_agent_questions','ai_agent_subscriptions','ai_agent_model_credentials','agent_billing_records','ai_agent_responses','ai_agent_executions','ai_agent_usage','ai_agent_files','mcp_connections','oauth_clients','oauth_authorization_codes','oauth_refresh_tokens','ai_versions','ai_sources','ai_brains','ai_documents','ai_chunks','ai_memories','ai_conversations','ai_provider_policy','ai_events','ai_retention') LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',r.tablename);
+  END LOOP;
+END $$;
+
+-- An agent assignment is the existing unique (user, agent) subscription. The
+-- same row owns setup, history, credentials and usage regardless of the client.
+ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS included_tier TEXT REFERENCES membership_plans(tier);
+ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS plan_only BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE ai_agent_subscriptions ADD COLUMN IF NOT EXISTS plan_assignment BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE ai_agent_subscriptions ADD COLUMN IF NOT EXISTS payment_id UUID REFERENCES agent_billing_records(id) ON DELETE SET NULL;
+ALTER TABLE agent_billing_records ADD COLUMN IF NOT EXISTS checkout_period TEXT;
+CREATE INDEX IF NOT EXISTS agent_billing_subscription_idx ON agent_billing_records(subscription_id,paid_at DESC);
+
+-- Reuse historical verified purchases. Don't resurrect a refunded last charge.
+UPDATE ai_agent_subscriptions s SET payment_id=(
+  SELECT b.id FROM agent_billing_records b WHERE b.subscription_id=s.id AND b.user_id=s.user_id
+    AND b.agent_id=s.agent_id AND b.status IN ('paid','refunded') AND b.paid_at IS NOT NULL
+  ORDER BY b.paid_at DESC,b.created_at DESC LIMIT 1
+) WHERE s.provider='paystack' AND s.price_minor>0 AND s.payment_id IS NULL AND s.status='active';
+
+CREATE OR REPLACE FUNCTION ai_direct_access(subscription UUID) RETURNS TEXT
+LANGUAGE sql STABLE AS $access$
+  SELECT CASE
+    WHEN NOT u.is_active OR a.status<>'published' THEN NULL
+    WHEN NOT s.plan_assignment AND s.status IN ('active','trialing')
+      AND (s.current_period_end IS NULL OR s.current_period_end>now())
+      AND s.provider='admin' THEN 'grant'
+    WHEN NOT s.plan_assignment AND s.status='active'
+      AND (s.current_period_end IS NULL OR s.current_period_end>now())
+      AND s.price_minor>0 AND b.status='paid' AND b.paid_at IS NOT NULL AND b.verified_via IS NOT NULL
+      AND b.amount_minor=s.price_minor AND b.currency=s.currency THEN 'purchase'
+    WHEN a.included_tier IS NOT NULL AND m.status='active' AND m.source IN ('payment','admin')
+      AND (a.included_tier=m.tier OR (a.included_tier='vip' AND m.tier='vvip')) THEN 'membership'
+    WHEN NOT s.plan_assignment AND NOT a.plan_only AND s.status='trialing'
+      AND s.current_period_end>now() AND a.trial_days>0 THEN 'trial'
+    WHEN NOT s.plan_assignment AND NOT a.plan_only AND s.status='active'
+      AND (s.current_period_end IS NULL OR s.current_period_end>now()) AND s.price_minor=0
+      AND (a.price_minor=0 OR (s.billing_period='yearly' AND a.yearly_price_minor=0)) THEN 'free'
+  END
+  FROM ai_agent_subscriptions s JOIN users u ON u.id=s.user_id JOIN ai_agents a ON a.id=s.agent_id
+  LEFT JOIN memberships m ON m.user_id=s.user_id
+  LEFT JOIN agent_billing_records b ON b.id=s.payment_id AND b.user_id=s.user_id AND b.agent_id=s.agent_id AND b.subscription_id=s.id
+  WHERE s.id=subscription
+$access$;
+REVOKE ALL ON FUNCTION ai_direct_access(UUID) FROM PUBLIC;
+
+-- Provision on both publication and later purchases/upgrades. Never overwrite
+-- a direct payment, customer pause or setup when a membership changes.
+CREATE OR REPLACE FUNCTION ai_assign_included() RETURNS trigger LANGUAGE plpgsql AS $assign$
+DECLARE owner_id UUID; listing_id UUID;
+BEGIN
+  IF TG_TABLE_NAME='memberships' THEN
+    owner_id:=NEW.user_id;
+    IF NEW.status<>'active' OR NEW.tier='free' THEN RETURN NEW; END IF;
+  ELSE
+    listing_id:=NEW.id;
+    IF NEW.status<>'published' OR NEW.included_tier IS NULL THEN RETURN NEW; END IF;
+  END IF;
+  INSERT INTO ai_agent_subscriptions(user_id,agent_id,status,execution_status,provider,plan_assignment,billing_period,price_minor,currency,current_period_start)
+  SELECT m.user_id,a.id,'active',
+    CASE WHEN EXISTS (SELECT 1 FROM ai_agent_questionnaires q WHERE q.agent_id=a.id AND q.status='published')
+         THEN 'needs_setup' ELSE 'active' END,
+    'admin',true,'one_time',0,a.currency,now()
+  FROM memberships m JOIN ai_agents a ON a.included_tier=m.tier OR (a.included_tier='vip' AND m.tier='vvip')
+  WHERE a.status='published' AND m.status='active' AND m.source IN ('payment','admin')
+    AND (owner_id IS NULL OR m.user_id=owner_id) AND (listing_id IS NULL OR a.id=listing_id)
+  ON CONFLICT(user_id,agent_id) DO NOTHING;
+  RETURN NEW;
+END $assign$;
+DROP TRIGGER IF EXISTS ai_membership_assign ON memberships;
+CREATE TRIGGER ai_membership_assign AFTER INSERT OR UPDATE OF status,tier,source ON memberships
+  FOR EACH ROW EXECUTE FUNCTION ai_assign_included();
+DROP TRIGGER IF EXISTS ai_publish_assign ON ai_agents;
+CREATE TRIGGER ai_publish_assign AFTER INSERT OR UPDATE OF status,included_tier ON ai_agents
+  FOR EACH ROW EXECUTE FUNCTION ai_assign_included();
+
+CREATE OR REPLACE FUNCTION ai_link_brain() RETURNS trigger LANGUAGE plpgsql AS $link$
+BEGIN
+  INSERT INTO ai_brains(user_id) VALUES(NEW.user_id) ON CONFLICT DO NOTHING;
+  RETURN NEW;
+END $link$;
+DROP TRIGGER IF EXISTS ai_new_assignment ON ai_agent_subscriptions;
+CREATE TRIGGER ai_new_assignment AFTER INSERT ON ai_agent_subscriptions FOR EACH ROW EXECUTE FUNCTION ai_link_brain();
+INSERT INTO ai_brains(user_id) SELECT DISTINCT user_id FROM ai_agent_subscriptions ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS youtube_live_sessions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  youtube_id TEXT NOT NULL CHECK (youtube_id ~ '^[a-zA-Z0-9_-]{11}$'),
+  youtube_url TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+  start_at TIMESTAMPTZ NOT NULL, end_at TIMESTAMPTZ NOT NULL, time_zone TEXT NOT NULL,
+  audience TEXT NOT NULL CHECK(audience IN ('everyone','free','vip','vvip','selected')),
+  user_ids UUID[] NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','available','live','completed','cancelled')),
+  created_by UUID REFERENCES users ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK(end_at>start_at), CHECK(audience<>'selected' OR cardinality(user_ids)>0)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS youtube_slot ON youtube_live_sessions(youtube_id,start_at) WHERE status<>'cancelled';
+CREATE INDEX IF NOT EXISTS youtube_window ON youtube_live_sessions(end_at,start_at) WHERE status<>'cancelled';
+ALTER TABLE youtube_live_sessions ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS web_sessions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,
+  token_version INTEGER NOT NULL, device TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT now(),
+  last_seen_at TIMESTAMPTZ DEFAULT now(), expires_at TIMESTAMPTZ NOT NULL, revoked_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS web_session_owner ON web_sessions(user_id,expires_at);
+ALTER TABLE web_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS public_skills TEXT NOT NULL DEFAULT '';
+ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS public_workflows TEXT NOT NULL DEFAULT '';

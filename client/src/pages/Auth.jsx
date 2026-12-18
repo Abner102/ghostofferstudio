@@ -48,6 +48,7 @@ export function Login() {
   const navigate = useNavigate();
   const location = useLocation();
   const [form, setForm] = useState({ email: '', password: '' });
+  const [code,enter]=useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -58,7 +59,9 @@ export function Login() {
     setBusy(true);
     setError(null);
     try {
-      const u = await login(form.email, form.password);
+      const u = await login(form.email, form.password,code||undefined);
+      if(u.mfa){enter('');setBusy(false);return;}
+      if(u.role==='main_admin'){navigate('/operations',{replace:true});return;}
       const back = location.state?.from;
       navigate(back && (back.startsWith('/oauth/authorize') || (u.role !== 'super_admin' && u.onboardingStep === 'complete')) ? back : homePathFor(u), { replace: true });
     } catch (err) {
@@ -77,8 +80,9 @@ export function Login() {
         <Field label="Password" htmlFor="password">
           <PasswordInput id="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="current-password" />
         </Field>
+        {code!==null&&<Field label="Check your email for an eight-digit sign-in code" htmlFor="mfa"><input className="input" id="mfa" autoComplete="one-time-code" inputMode="numeric" required maxLength={8} value={code} onChange={e=>enter(e.target.value)}/><button type="button" className="btn btn-sm btn-outline" onClick={()=>enter(null)}>Start again</button></Field>}
         <button className="btn btn-green w-full py-3" disabled={busy}>{busy ? <Spinner className="h-4 w-4" /> : text.loginButton || 'Log in'}</button>
-        <p className="text-center text-sm text-slate-600">New here? <Link to="/register" className="font-semibold text-brand-blue">Create an account</Link></p>
+        <p className="text-center text-sm text-slate-600">New here? <Link to="/register" state={location.state} className="font-semibold text-brand-blue">Create an account</Link></p>
         <p className="text-center text-xs text-slate-500">Forgot your password? Contact support and the team will reset it for you.</p>
       </form>
     </AuthShell>
@@ -87,6 +91,8 @@ export function Login() {
 
 export function Register() {
   const { user, register } = useAuth();
+  const location=useLocation();
+  const resume=location.state?.from?.startsWith('/oauth/authorize?')?location.state.from:null;
   const { site } = useSite();
   const text = site?.auth || {};
   const navigate = useNavigate();
@@ -95,7 +101,7 @@ export function Register() {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  if (user) return <Navigate to={homePathFor(user)} replace />;
+  if (user) return <Navigate to={resume||homePathFor(user)} replace />;
 
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
@@ -110,7 +116,7 @@ export function Register() {
     setError(null);
     try {
       const u = await register(form);
-      navigate(homePathFor(u), { replace: true });
+      navigate(resume||homePathFor(u), { replace: true });
     } catch (err) {
       setError(err.message);
       setErrors(err.details && typeof err.details === 'object' ? err.details : {});
@@ -141,7 +147,7 @@ export function Register() {
             <PasswordInput id="confirmPassword" value={form.confirmPassword} onChange={set('confirmPassword')} autoComplete="new-password" />
           </Field>
           <button className="btn btn-gold w-full py-3" disabled={busy}>{busy ? <Spinner className="h-4 w-4" /> : text.registerButton || 'Create account'}</button>
-          <p className="text-center text-sm text-slate-600">Already registered? <Link to="/login" className="font-semibold text-brand-blue">Log in</Link></p>
+          <p className="text-center text-sm text-slate-600">Already registered? <Link to="/login" state={location.state} className="font-semibold text-brand-blue">Log in</Link></p>
         </form>
       )}
     </AuthShell>

@@ -1,3 +1,5 @@
+import {analyze} from './studio-advisor.js';
+import { syncYoutube } from './youtube-live.js';
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
 import { isFeatureEnabled } from './settings.js';
@@ -69,6 +71,8 @@ export async function createAutomaticReminders(now = new Date()) {
 }
 
 export async function runSchedulerTick() {
+  await syncYoutube().catch(()=>console.error('[youtube] Schedule refresh failed'));
+  analyze().catch(()=>console.error('[studio] Review unavailable'));
   const reminders = await createAutomaticReminders();
   const due = await processDueNotifications();
   const content = await processContentJobs();

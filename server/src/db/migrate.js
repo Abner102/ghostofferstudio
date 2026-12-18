@@ -30,6 +30,8 @@ export async function migrate({ log = console.log } = {}) {
     await client.query("SET LOCAL lock_timeout = '60s'");
     await client.query("SET LOCAL idle_in_transaction_session_timeout = '60s'");
     await client.query(sql);
+    await client.query(await readFile(path.join(here, 'platform.sql'), 'utf8'));
+    await client.query(await readFile(path.join(here, 'management.sql'), 'utf8'));
 
     for (const p of PLAN_DEFAULTS) {
       await client.query(

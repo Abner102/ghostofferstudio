@@ -8,7 +8,7 @@ const MAX_BYTES = 2 * 1024 * 1024;
 const formats = new Map([
   ['txt', ['text/plain']], ['md', ['text/markdown', 'text/plain']], ['csv', ['text/csv', 'application/vnd.ms-excel']], ['json', ['application/json', 'text/json']],
 ]);
-const active = `status IN ('active','trialing') AND (current_period_end IS NULL OR current_period_end>now())`;
+const active = 'ai_access_basis(id) IS NOT NULL';
 
 export async function customerFileSignature(userId, agentId, details) {
   if (!cloudinaryConfigured()) throw badRequest('Private file storage is not configured.');

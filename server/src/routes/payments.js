@@ -1,3 +1,4 @@
+import { reverseStudio, verifyStudio } from '../services/studio-billing.js';
 import express, { Router } from 'express';
 import { z } from 'zod';
 import { config } from '../config.js';
@@ -36,8 +37,36 @@ export const webhookHandler = [
     } catch {
       return res.status(400).json({ error: 'Invalid JSON' });
     }
+    if (['refund.processed','refund.failed','charge.dispute.create'].includes(event?.event)) {
+      const data=event.data || {};
+      let ref=data.transaction_reference || data.transaction?.reference;
+      const transaction=data.transaction?.id ?? data.transaction_id ?? data.transaction;
+      if(!ref && ['string','number'].includes(typeof transaction)){
+        const {rows}=await query(`SELECT reference FROM studio_invoices WHERE transaction_id=$1
+          UNION SELECT reference FROM agent_billing_records WHERE provider_reference=$1`,[String(transaction)]);
+        if(rows.length===1)ref=rows[0].reference;
+      }
+      if(typeof ref!=='string')return res.sendStatus(200);
+      if(ref.startsWith('GOSP-')){
+        if(event.event==='refund.failed'){
+          await query("UPDATE studio_invoices SET refund_status='review' WHERE reference=$1 AND status='paid'",[ref]);
+        }else if(event.event==='refund.processed' && data.amount!=null &&
+          (await query("UPDATE studio_invoices SET refund_status='review' WHERE reference=$1 AND amount<>$2 AND status='paid'",[ref,data.amount])).rowCount===1){
+          // A partial refund needs a manual entitlement decision.
+          return res.sendStatus(200);
+        }else await reverseStudio(ref,event.event==='refund.processed'?'refunded':'disputed');
+      }
+      if(ref.startsWith('GOSA-')&&event.event!=='refund.failed'){
+        await query("UPDATE agent_billing_records SET status='refunded' WHERE reference=$1 AND status IN ('paid','pending','failed')",[ref]);
+      }
+      return res.sendStatus(200);
+    }
     if (event?.event === 'charge.success' && event.data?.reference) {
       const reference = String(event.data.reference);
+      if(String(reference).startsWith('GOSP-')){
+        await verifyStudio(reference,null);
+        return res.sendStatus(200);
+      }
       const { rows: agentRows } = await query('SELECT id FROM agent_billing_records WHERE reference = $1', [reference]);
       if (agentRows.length) {
         const verified = await verifyTransaction(reference);
@@ -58,7 +87,7 @@ export const webhookHandler = [
               const sub = subscriptions[0];
               await query(`INSERT INTO agent_billing_records (user_id,agent_id,subscription_id,reference,provider_reference,billing_kind,amount_minor,currency)
                 VALUES ($1,$2,$3,$4,$5,'renewal',$6,$7) ON CONFLICT (reference) DO NOTHING`,
-              [sub.user_id,sub.agent_id,sub.id,reference,verified.id != null ? String(verified.id) : null,Number(verified.amount),verified.currency]);
+              [sub.user_id,sub.agent_id,sub.id,reference,verified.id != null ? String(verified.id) : null,sub.price_minor,sub.currency]);
               const { rows: renewal } = await query('SELECT id FROM agent_billing_records WHERE reference=$1', [reference]);
               if (renewal.length) await fulfillAgentBilling(reference, verified, 'webhook');
             }
@@ -77,7 +106,9 @@ router.use(requireAuth);
 
 router.get('/agent/verify/:reference', ah(async (req, res) => {
   const reference = String(req.params.reference).slice(0, 100);
-  res.json(await verifyAgentBilling(req.user.id, reference));
+  const result=await verifyAgentBilling(req.user.id, reference);
+  const {status,agent_id,amount_minor,currency,paid_at}=result.billing;
+  res.json({paid:status==='paid',alreadyProcessed:result.alreadyProcessed,review:result.review,billing:{status,agent_id,reference,amount_minor,currency,paid_at}});
 }));
 
 router.post('/initialize', ah(async (req, res) => {
@@ -109,7 +140,7 @@ router.post('/initialize', ah(async (req, res) => {
     email: req.user.email,
     amountKobo: plan.price_kobo,
     reference,
-    callbackUrl: `${config.frontendUrl}/payment/callback`,
+    callbackUrl: req.body.oauth===true ? `${config.frontendUrl}/oauth/authorize?reference=${encodeURIComponent(reference)}` : `${config.frontendUrl}/payment/callback`,
     metadata: {
       user_id: req.user.id,
       tier,

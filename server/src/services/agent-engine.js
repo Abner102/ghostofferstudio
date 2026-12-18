@@ -1,10 +1,13 @@
+import {countExecution,passFor,mcpAgents,recoverHolds} from './studio-billing.js';
 import { config } from '../config.js';
 import { query, withTransaction } from '../db/pool.js';
 import { badRequest, forbidden, notFound } from '../utils/http.js';
 import { expandCustomerFileAnswers } from './agent-files.js';
-import { executeWithModelProvider } from './ai-provider.js';
+import { runBrain } from './brain-runtime.js';
+import { indexDocument, applyRetention } from './business-brain.js';
+import { isDeepStrictEqual } from 'node:util';
 
-const activeSql = `s.status IN ('active', 'trialing') AND (s.current_period_end IS NULL OR s.current_period_end > now())`;
+const activeSql = 'ai_access_basis(s.id) IS NOT NULL';
 
 function questionIsVisible(question, answers, questions) {
   const rule = question.conditional_visibility || {};
@@ -40,7 +43,7 @@ export async function publishedAgents({ search = '', sort = 'name' } = {}) {
 
 export async function agentDetailsForMember(agentId, userId) {
   const { rows } = await query(
-    `SELECT a.id, a.slug, a.name, a.description, a.icon, a.cover_url, a.capabilities, a.price_minor, a.currency,
+    `SELECT a.id, a.slug, a.name, a.description, a.icon, a.cover_url, a.capabilities,a.public_skills,a.public_workflows, a.price_minor, a.currency,
             a.billing_period, a.trial_days, a.usage_limit, f.id AS folder_id, f.name AS folder_name,
             s.id AS subscription_id, s.status AS subscription_status, s.current_period_end, s.cancel_at_period_end
        FROM ai_agents a LEFT JOIN ai_agent_folders f ON f.id = a.folder_id
@@ -71,11 +74,11 @@ async function validateAnswers(agentId, userId, client) {
   return answers;
 }
 
-export async function enqueueAgentExecution({ userId, agentId, source, task }) {
+export async function enqueueAgentExecution({ userId, agentId, source, task, connectionId=null, useBrain=true, conversation_id=null, idempotency_key=null, parameters={}, context="" }) {
   const cleanTask = String(task || '').trim();
   if (!cleanTask || cleanTask.length > 12000) throw badRequest('Enter an instruction up to 12,000 characters.');
-  const id = await withTransaction(async (client) => {
-    const { rows: agentRows } = await client.query('SELECT id, status, usage_limit FROM ai_agents WHERE id = $1 FOR SHARE', [agentId]);
+  return withTransaction(async (client) => {
+    const { rows: agentRows } = await client.query('SELECT id, status, usage_limit, live_version FROM ai_agents WHERE id = $1 FOR SHARE', [agentId]);
     const agent = agentRows[0];
     if (!agent || agent.status !== 'published') throw notFound('Agent not found.');
     const { rows: subs } = await client.query(
@@ -83,19 +86,37 @@ export async function enqueueAgentExecution({ userId, agentId, source, task }) {
     );
     const subscription = subs[0];
     if (!subscription) throw forbidden('An active agent subscription is required.');
+    useBrain=useBrain && subscription.share_brain;
+    if (idempotency_key) {
+      const {rows:[past]}=await client.query('SELECT id,conversation_id,status,source,request_data FROM ai_agent_executions WHERE user_id=$1 AND agent_id=$2 AND idempotency_key=$3',[userId,agentId,idempotency_key]);
+      if (past) {
+        const {request_data:previous,...result}=past;
+        if (past.source!==source || previous.useBrain!==useBrain || previous.task!==cleanTask || (conversation_id && conversation_id!==past.conversation_id) ||
+            !isDeepStrictEqual(previous.parameters,parameters) || previous.context!==context) throw badRequest('Idempotency key already used for another request.');
+        return result;
+      }
+    }
     if (agent.usage_limit != null) {
-      const { rows } = await client.query('SELECT count(*)::int AS n FROM ai_agent_usage WHERE subscription_id = $1 AND created_at >= COALESCE($2::timestamptz, now() - interval \'30 days\')', [subscription.id, subscription.current_period_start]);
+      const { rows } = await client.query(`SELECT count(*)::int AS n FROM ai_agent_executions WHERE subscription_id=$1 AND
+        (status IN ('queued','running') OR (status='succeeded' AND finished_at>=COALESCE($2::timestamptz, now()-interval '30 days')))`,[subscription.id,subscription.current_period_start]);
       if (rows[0].n >= agent.usage_limit) throw forbidden('This agent has reached its execution limit for the current billing period.');
     }
+    const pass=source==='website'?await passFor(userId,'workspace',client)?await countExecution(client,userId,agentId,'workspace'):null:await countExecution(client,userId,agentId,'mcp');
     const answers = await validateAnswers(agentId, userId, client);
-    const { rows } = await client.query(
-      `INSERT INTO ai_agent_executions (user_id, agent_id, subscription_id, source, request_data)
-       VALUES ($1, $2, $3, $4, $5::jsonb) RETURNING id`,
-      [userId, agentId, subscription.id, source, JSON.stringify({ task: cleanTask, answers })],
-    );
-    return rows[0].id;
+    if (conversation_id) {
+      const {rowCount}=await client.query('UPDATE ai_conversations SET updated_at=now() WHERE id=$1 AND user_id=$2 AND agent_id=$3',[conversation_id,userId,agentId]);
+      if (!rowCount) throw notFound('Conversation not found.');
+      const pending=await client.query("SELECT id FROM ai_agent_executions WHERE conversation_id=$1 AND status IN ('queued','running')",[conversation_id]);
+      if (pending.rowCount) throw badRequest('Wait for the current reply or cancel it first.');
+    } else {
+      conversation_id=(await client.query('INSERT INTO ai_conversations(user_id,agent_id,title) VALUES($1,$2,$3) RETURNING id',[userId,agentId,cleanTask.slice(0,100)])).rows[0].id;
+    }
+    const {rows}=await client.query(`INSERT INTO ai_agent_executions
+      (user_id,agent_id,subscription_id,source,request_data,conversation_id,idempotency_key,version_id,pass_id,connection_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,status,conversation_id`,
+      [userId,agentId,subscription.id,source,{task:cleanTask,answers,parameters,context,useBrain},conversation_id,idempotency_key,agent.live_version,pass?.id,connectionId]);
+    return rows[0];
   });
-  return { id, status: 'queued' };
 }
 
 export async function configureAgentForMember({ userId, agentId, answers }) {
@@ -178,17 +199,16 @@ export async function activateAgentForMember(userId, agentId, active) {
 
 export async function getAgentExecution(userId, executionId) {
   const { rows } = await query(
-    `SELECT e.id, e.agent_id, a.name AS agent_name, e.source, e.status, e.result_data, e.error_message, e.model,
+    `SELECT e.id, e.conversation_id, e.agent_id, a.name AS agent_name, e.source, e.status, e.result_data, e.error_message, e.model,
             e.input_tokens, e.output_tokens, e.created_at, e.started_at, e.finished_at
-       FROM ai_agent_executions e JOIN ai_agents a ON a.id = e.agent_id WHERE e.id = $1 AND e.user_id = $2`, [executionId, userId],
+       FROM ai_agent_executions e JOIN ai_agents a ON a.id = e.agent_id WHERE e.id = $1 AND e.user_id = $2 AND ai_access_basis(e.subscription_id) IS NOT NULL`, [executionId, userId],
   );
   return rows[0] || null;
 }
 
 export async function cancelAgentExecution(userId, executionId) {
   const { rows } = await query(
-    `UPDATE ai_agent_executions SET status = CASE WHEN status = 'queued' THEN 'cancelled' ELSE status END,
-       cancel_requested = TRUE, finished_at = CASE WHEN status = 'queued' THEN now() ELSE finished_at END
+    `UPDATE ai_agent_executions SET status='cancelled',cancel_requested=true,finished_at=now()
       WHERE id = $1 AND user_id = $2 AND status IN ('queued', 'running') RETURNING id, status`, [executionId, userId],
   );
   if (!rows.length) throw notFound('Active agent execution not found.');
@@ -202,12 +222,10 @@ async function claimOne() {
       WHERE status='running' AND started_at < now() - interval '4 minutes' AND attempts >= 2`);
     await client.query(`UPDATE ai_agent_executions SET status='cancelled', error_message='Queued task expired.', finished_at=now() WHERE status='queued' AND expires_at <= now()`);
     await client.query(`UPDATE ai_agent_executions e SET status='cancelled', error_message='Subscription is no longer active.', finished_at=now()
-      WHERE e.status='queued' AND NOT EXISTS (SELECT 1 FROM ai_agent_subscriptions s WHERE s.id=e.subscription_id AND s.status IN ('active','trialing')
-        AND (s.current_period_end IS NULL OR s.current_period_end > now()) AND s.execution_status='active')`);
+      WHERE e.status='queued' AND NOT EXISTS (SELECT 1 FROM ai_agent_subscriptions s WHERE s.id=e.subscription_id AND ${activeSql} AND s.user_id=e.user_id AND s.agent_id=e.agent_id AND s.execution_status='active')`);
     const { rows } = await client.query(`SELECT e.id FROM ai_agent_executions e JOIN ai_agent_subscriptions s ON s.id=e.subscription_id
-      WHERE e.status = 'queued' AND e.expires_at > now() AND s.status IN ('active','trialing')
-        AND (s.current_period_end IS NULL OR s.current_period_end > now()) AND s.execution_status='active'
-      ORDER BY e.queued_at FOR UPDATE OF e SKIP LOCKED LIMIT 1`);
+      WHERE e.status = 'queued' AND e.expires_at > now() AND ${activeSql} AND s.user_id=e.user_id AND s.agent_id=e.agent_id AND s.execution_status='active'
+      ORDER BY EXISTS (SELECT 1 FROM studio_passes p WHERE p.user_id=e.user_id AND p.kind='workspace' AND p.starts<=now() AND p.ends>now() AND p.stopped_at IS NULL AND p.plan->'options'->>'priority'='true') DESC,e.queued_at FOR UPDATE OF e SKIP LOCKED LIMIT 1`);
     if (!rows.length) return null;
     const { rows: claimed } = await client.query(`UPDATE ai_agent_executions SET status = 'running', attempts = attempts + 1, started_at = now() WHERE id = $1 RETURNING *`, [rows[0].id]);
     return claimed[0];
@@ -215,12 +233,25 @@ async function claimOne() {
 }
 
 async function runOne(job) {
-  const { rows: agents } = await query('SELECT id, name, system_prompt, execution_config FROM ai_agents WHERE id = $1', [job.agent_id]);
+  if(job.source==='website'&&job.pass_id&&(await passFor(job.user_id,'workspace'))?.id!==job.pass_id){
+    await query("UPDATE ai_agent_executions SET status='cancelled',finished_at=now() WHERE id=$1 AND attempts=$2",[job.id,job.attempts]);return;
+  }
+  if(job.source!=='website'){
+    const pass=await passFor(job.user_id,'mcp');
+    if(!pass || pass.id!==job.pass_id || !(await mcpAgents(job.user_id,pass)).some(a=>a.agent_id===job.agent_id)
+       || !(await query("SELECT 1 FROM mcp_connections c JOIN users u ON c.user_id=u.id WHERE c.id=$1 AND c.user_id=$2 AND c.status='active' AND c.account_version=u.token_version",[job.connection_id,job.user_id])).rowCount){
+      await query("UPDATE ai_agent_executions SET status='cancelled', finished_at=now() WHERE id=$1 AND status='running' AND attempts=$2",[job.id,job.attempts]);
+      return;
+    }
+  }
+  const { rows: agents } = await query(`SELECT a.id,a.name,coalesce(v.prompt,a.system_prompt) AS system_prompt,
+    coalesce(v.settings,a.execution_config) AS execution_config FROM ai_agents a LEFT JOIN ai_versions v
+    ON v.id=$2 AND v.agent_id=a.id WHERE a.id=$1 AND a.status='published'`,[job.agent_id,job.version_id]);
   const agent = agents[0];
-  const { rows: authorized } = await query(`SELECT id FROM ai_agent_subscriptions WHERE id=$1 AND user_id=$2 AND agent_id=$3
-    AND status IN ('active','trialing') AND (current_period_end IS NULL OR current_period_end>now()) AND execution_status='active'`, [job.subscription_id,job.user_id,job.agent_id]);
-  if (!authorized.length) {
-    await query(`UPDATE ai_agent_executions SET status='cancelled',error_message='Subscription is no longer active.',finished_at=now() WHERE id=$1`, [job.id]);
+  const { rows: authorized } = await query(`SELECT id,share_brain,interview FROM ai_agent_subscriptions WHERE id=$1 AND user_id=$2 AND agent_id=$3
+    AND ai_access_basis(id) IS NOT NULL AND execution_status='active'`, [job.subscription_id,job.user_id,job.agent_id]);
+  if (!authorized.length || !agent || !(await query(`SELECT 1 FROM users u JOIN ai_agent_executions e ON e.user_id=u.id WHERE e.id=$1 AND u.is_active AND e.status='running'`,[job.id])).rowCount) {
+    await query(`UPDATE ai_agent_executions SET status='cancelled',error_message='Subscription is no longer active.',finished_at=now() WHERE id=$1 AND status='running' AND attempts=$2`, [job.id,job.attempts]);
     return;
   }
   if (!agent?.system_prompt?.trim()) {
@@ -230,17 +261,29 @@ async function runOne(job) {
   try {
     const { task, answers: storedAnswers } = job.request_data;
     const answers = await expandCustomerFileAnswers(job.user_id, job.agent_id, storedAnswers || {});
-    const completion = await executeWithModelProvider({ job, agent, task, setup: answers });
+    const eligible=await query(`SELECT 1 FROM ai_agent_executions e JOIN ai_agent_subscriptions s ON s.id=e.subscription_id AND s.user_id=e.user_id AND s.agent_id=e.agent_id
+      JOIN users u ON e.user_id=u.id JOIN ai_agents a ON a.id=e.agent_id WHERE e.id=$1 AND e.status='running' AND e.attempts=$2
+      AND u.is_active AND a.status='published' AND s.execution_status='active' AND ${activeSql}`,[job.id,job.attempts]);
+    if(!eligible.rowCount) {
+      await query("UPDATE ai_agent_executions SET status='cancelled',finished_at=now() WHERE id=$1 AND status='running' AND attempts=$2",[job.id,job.attempts]);
+      return;
+    }
+    job.request_data.useBrain &&= authorized[0].share_brain;
+    const completion = await runBrain(job,agent,{...answers,interview:authorized[0].interview});
     await withTransaction(async (client) => {
-      const { rows } = await client.query('SELECT cancel_requested FROM ai_agent_executions WHERE id = $1 FOR UPDATE', [job.id]);
-      if (rows[0]?.cancel_requested) {
+      const { rows } = await client.query('SELECT cancel_requested,status,attempts,ai_access_basis(subscription_id) AS access FROM ai_agent_executions WHERE id = $1 FOR UPDATE', [job.id]);
+      if (rows[0]?.status!=='running' || rows[0].attempts!==job.attempts) return;
+      if (rows[0]?.cancel_requested || !rows[0]?.access) {
         await client.query(`UPDATE ai_agent_executions SET status = 'cancelled', result_data = NULL, finished_at = now() WHERE id = $1`, [job.id]);
         return;
       }
       await client.query(
         `UPDATE ai_agent_executions SET status = 'succeeded', result_data = $2::jsonb, model = $3, provider = $4, input_tokens = $5, output_tokens = $6, cost_microusd = $7, finished_at = now() WHERE id = $1`,
-        [job.id, JSON.stringify({ text: completion.text }), completion.model, completion.provider, completion.inputTokens, completion.outputTokens, completion.costMicrousd],
+        [job.id, JSON.stringify({ text: completion.text, ...completion.trace }), completion.model, completion.provider, completion.inputTokens, completion.outputTokens, completion.costMicrousd],
       );
+      if (job.conversation_id) await client.query(`UPDATE ai_conversations SET
+        summary=right(summary||$1,3000),updated_at=now() WHERE id=$2 AND user_id=$3 AND agent_id=$4`,
+        ['\nRequest: '+task.slice(0,240)+'\nReply: '+completion.text.slice(0,480),job.conversation_id,job.user_id,job.agent_id]);
       await client.query(
         `INSERT INTO ai_agent_usage (execution_id, user_id, agent_id, subscription_id, input_tokens, output_tokens, cost_microusd)
          VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (execution_id) DO NOTHING`,
@@ -248,18 +291,20 @@ async function runOne(job) {
       );
     });
   } catch (err) {
-    const message = /timeout|abort/i.test(err.message) ? 'Agent execution timed out. Please try again.' : 'Agent execution failed. Please try again or contact support.';
-    await query(`UPDATE ai_agent_executions SET status = 'failed', error_message = $2, finished_at = now() WHERE id = $1`, [job.id, message]);
-    console.error('[ghost-ai] execution failed', job.id, err.message);
+    const message = err.publicMessage || (/timeout|abort/i.test(err.message) ? 'Agent execution timed out. Please try again.' : 'Agent execution failed. Please try again or contact support.');
+    await query(`UPDATE ai_agent_executions SET status = 'failed', error_message = $2, finished_at = now() WHERE id = $1 AND status='running' AND attempts=$3`, [job.id, message,job.attempts]);
+    console.error('[ghost-ai] execution failed', job.id, err.name);
   }
 }
 
 let workerRunning = false;
 let workerTimer = null;
+let documentTimer, retentionTimer;
 export async function runAgentWorkerTick() {
   if (workerRunning) return 0;
   workerRunning = true;
   try {
+    await recoverHolds();
     const jobs = await Promise.all(Array.from({ length: config.ghostAi.maxConcurrentJobs }, () => claimOne()));
     const claimed = jobs.filter(Boolean);
     await Promise.all(claimed.map(runOne));
@@ -269,12 +314,16 @@ export async function runAgentWorkerTick() {
 
 export function startAgentWorker() {
   if (workerTimer) return;
+  documentTimer=setInterval(()=>indexDocument().catch(()=>console.error('[ghost-ai] indexing failed')),3000);
+  const cleanup=()=>applyRetention().catch(()=>console.error('[ghost-ai] retention failed'));
+  retentionTimer=setInterval(cleanup,86400000);
+  cleanup();
   workerTimer = setInterval(() => runAgentWorkerTick().catch((err) => console.error('[ghost-ai] worker tick failed', err.message)), 2000);
   workerTimer.unref?.();
   setTimeout(() => runAgentWorkerTick().catch((err) => console.error('[ghost-ai] worker startup failed', err.message)), 1500).unref?.();
 }
 
-export function stopAgentWorker() { if (workerTimer) clearInterval(workerTimer); workerTimer = null; }
+export function stopAgentWorker() { clearInterval(documentTimer);clearInterval(retentionTimer);if (workerTimer) clearInterval(workerTimer); workerTimer = null; }
 
 export async function customerUsage(userId) {
   const { rows } = await query(
@@ -282,7 +331,7 @@ export async function customerUsage(userId) {
             count(u.id)::int AS used, COALESCE(sum(u.input_tokens), 0)::int AS input_tokens,
             COALESCE(sum(u.output_tokens), 0)::int AS output_tokens
        FROM ai_agent_subscriptions s JOIN ai_agents a ON a.id = s.agent_id
-       LEFT JOIN ai_agent_usage u ON u.subscription_id = s.id AND (s.current_period_start IS NULL OR u.created_at >= s.current_period_start)
+       LEFT JOIN ai_agent_usage u ON u.subscription_id = s.id AND u.created_at>=coalesce(s.current_period_start,now()-interval '30 days')
       WHERE s.user_id = $1 GROUP BY a.id, s.id ORDER BY a.name`, [userId],
   );
   return rows;

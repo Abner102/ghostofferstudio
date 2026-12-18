@@ -27,6 +27,12 @@ const Dashboard = lazy(() => import('./pages/member/Dashboard'));
 const VideoLessons = lazy(() => import('./pages/member/VideoLessons'));
 const FeatureCatalogue = lazy(() => import('./components/FeatureCatalogue'));
 const AnnouncementsPage = lazy(() => import('./pages/member/Announcements'));
+const YoutubeScheduler = lazy(()=>import('./pages/admin/YoutubeScheduler'));
+const Team=lazy(()=>import('./pages/admin/Team'));
+const Invitation=lazy(()=>import('./pages/admin/Team').then(m=>({default:m.Invitation})));
+const Operations=lazy(()=>import('./pages/admin/Team').then(m=>({default:m.Operations})));
+const AdminStudio = lazy(()=>import("./pages/admin/AdminStudio"));
+const CommandCentre = lazy(()=>import('./pages/member/CommandCentre'));
 const AgentMarketplace = lazy(() => import('./pages/member/AgentMarketplace'));
 const OAuthAuthorize = lazy(() => import('./pages/OAuthAuthorize'));
 const LiveRooms = lazy(() => import('./pages/member/LiveRooms'));
@@ -80,10 +86,17 @@ function RequireMember({ children, allowDuringOnboarding = false }) {
   if (loading) return <PageLoader />;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   if (user.role === 'super_admin') return children;
+  if(user.role==='main_admin')return <Navigate to='/operations' replace/>;
+  if(location.pathname==='/dashboard/agents'||location.pathname.startsWith('/dashboard/ai/'))return children;
   if (!allowDuringOnboarding && user.onboardingStep !== 'complete') return <Navigate to={homePathFor(user)} replace />;
   return children;
 }
 
+function RequireOperations(){
+ const {user,loading}=useAuth();
+ if(loading)return <PageLoader/>;
+ return user?.role==='main_admin'?<Operations/>:<Navigate to={homePathFor(user)} replace/>;
+}
 function RequireAdmin({ children }) {
   const { user, loading } = useAuth();
   if (loading) return <PageLoader />;
@@ -110,6 +123,8 @@ export default function App() {
       {pushAvailable && <Suspense fallback={null}><PushPrompt /></Suspense>}
       <Routes>
         <Route path="/" element={<Landing />} />
+        <Route path="/admin-invitation" element={<Invitation/>}/>
+        <Route path="/operations" element={<RequireOperations/>}/>
         <Route path="/login" element={<Login />} />
         <Route path="/unsubscribe" element={<Unsubscribe />} />
         <Route path="/register" element={<Register />} />
@@ -128,6 +143,7 @@ export default function App() {
           <Route path="library" element={<LibraryPage />} />
           <Route path="lessons" element={<VideoLessons />} />
           <Route path="features" element={<FeatureCatalogue title="All features" />} />
+          <Route path="ai/:section" element={<CommandCentre/>}/>
           <Route path="agents" element={<AgentMarketplace />} />
           <Route path="resources" element={<ResourcesPage />} />
           <Route path="assignments" element={<AssignmentsPage />} />
@@ -153,6 +169,9 @@ export default function App() {
           <Route path="content" element={<A.Content />} />
           <Route path="media" element={<A.MediaLibrary />} />
           <Route path="community" element={<A.Community />} />
+          <Route path="team" element={<Team/>}/>
+          <Route path="studio" element={<AdminStudio/>}/>
+          <Route path="youtube-live" element={<YoutubeScheduler/>}/>
           <Route path="live" element={<AdminLive />} />
           <Route path="messages" element={<AdminMessages />} />
           <Route path="announcements" element={<AdminAnnouncements />} />

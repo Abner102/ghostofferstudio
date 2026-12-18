@@ -1,0 +1,363 @@
+import { randomUUID } from 'node:crypto';
+import { query, withTransaction } from '../db/pool.js';
+import { config } from '../config.js';
+import { initializeTransaction, verifyTransaction, requestRefund } from './paystack.js';
+import { badRequest, conflict, forbidden, notFound, HttpError } from '../utils/http.js';
+
+const db = { query };
+export const currentPass = 'starts<=now() AND ends>now() AND stopped_at IS NULL';
+export async function passFor(user, kind, client = db, lock = false) {
+  const { rows } = await client.query(
+    `SELECT * FROM studio_passes WHERE user_id=$1 AND (kind=$2 OR ($2='mcp' AND kind='workspace' AND plan->'options'->>'include_mcp'='true')) AND ${currentPass}
+    ORDER BY (kind=$2) DESC,starts DESC LIMIT 1 ${lock ? 'FOR UPDATE' : ''}`,
+    [user, kind],
+  );
+  return rows[0];
+}
+export async function balance(user, client = db) {
+  return (
+    await client.query(
+      'SELECT coalesce(sum(amount),0)::bigint AS n FROM studio_ledger WHERE user_id=$1 AND valid_from<=now()',
+      [user],
+    )
+  ).rows[0].n;
+}
+
+export function quote(plan, period = 'monthly') {
+  const o = plan.options || {};
+  const price = period === 'annual' ? o.annual : plan.price;
+  if (!price || (period === 'annual' && plan.kind === 'topup'))
+    throw badRequest('This billing interval is unavailable.');
+  const discount = !o.until || new Date(o.until) > new Date() ? o.discount || 0 : 0;
+  const net = price - Math.floor((price * discount) / 100);
+  return net + Math.round((net * (o.tax || 0)) / 10000);
+}
+const catalogSql = `SELECT p.*,ARRAY(SELECT a.id FROM studio_plan_agents x JOIN ai_agents a ON a.id=x.agent_id
+ WHERE x.code=p.code AND a.status='published' AND a.sales_mode<>'hidden' ORDER BY a.name) AS agents
+ FROM studio_plans p WHERE enabled AND NOT archived`;
+export async function storefront(user) {
+  const { rows: plans } = await query(catalogSql + ' ORDER BY kind,price');
+  const { rows: passes } = await query(
+    `SELECT *,(${currentPass}) AS active,ARRAY(SELECT agent_id FROM studio_selections WHERE pass_id=p.id) AS selected
+    FROM studio_passes p WHERE user_id=$1 AND (ends>now() OR grace_until>now()) AND stopped_at IS NULL ORDER BY starts`,
+    [user],
+  );
+  const { rows: listings } = await query(
+    "SELECT id,name,description,capabilities,integrations FROM ai_agents WHERE status='published' AND sales_mode<>'hidden' ORDER BY name",
+  );
+  return {
+    plans: plans.map((p) => ({
+      ...p,
+      total: quote(p),
+      annual_total: p.options?.annual && p.kind !== 'topup' ? quote(p, 'annual') : null,
+    })),
+    passes,
+    listings,
+    balance: await balance(user),
+  };
+}
+export async function provision(client, user, pass, selection) {
+  const plan = pass.plan;
+  if (plan.kind !== 'workspace' || !selection.length) return;
+  if (selection.length > plan.agent_limit || !selection.every((id) => plan.agents.includes(id)))
+    throw forbidden('Selection outside plan.');
+  await client.query(
+    `INSERT INTO studio_selections(pass_id,agent_id)
+    SELECT $1,id FROM unnest($2::uuid[]) AS id ON CONFLICT DO NOTHING`,
+    [pass.id, selection],
+  );
+  await client.query(
+    `INSERT INTO ai_agent_subscriptions(user_id,agent_id,status,execution_status,billing_period,provider,price_minor,currency,plan_assignment,current_period_start)
+    SELECT $1,a.id,'active','needs_setup','one_time','admin',0,a.currency,true,now()
+    FROM ai_agents a WHERE a.id=ANY($2::uuid[]) ON CONFLICT(user_id,agent_id) DO NOTHING`,
+    [user, selection],
+  );
+}
+export async function addSelection(user, id, chosen) {
+  await withTransaction(async (c) => {
+    const pass = await passFor(user, 'workspace', c, true);
+    if (!pass || pass.id !== id) throw forbidden();
+    const old = (await c.query('SELECT agent_id FROM studio_selections WHERE pass_id=$1', [id])).rows.map(
+      (a) => a.agent_id,
+    );
+    const valid = await c.query(
+      "SELECT id FROM ai_agents WHERE id=ANY($1::uuid[]) AND status='published' AND sales_mode<>'hidden'",
+      [chosen],
+    );
+    if (valid.rowCount !== chosen.length) throw forbidden();
+    await provision(c, user, pass, [...new Set([...old, ...chosen])]);
+  });
+}
+export async function checkout(user, code, oauth, { period = 'monthly', selected = [], trial = false } = {}) {
+  const {
+    rows: [plan],
+  } = await query(catalogSql + ' AND p.code=$1', [code]);
+  if (!plan) throw notFound('Package unavailable.');
+  const opt = plan.options || {};
+  const current = await passFor(user.id, plan.kind);
+  if (plan.kind === 'mcp' && current?.kind === 'workspace') throw conflict('Your Workspace plan already includes MCP.');
+  if (plan.kind === 'topup' && !(await passFor(user.id, 'workspace')))
+    throw forbidden('Activate a Workspace plan before topping up.');
+  if (
+    selected.length > plan.agent_limit ||
+    new Set(selected).size !== selected.length ||
+    !selected.every((id) => plan.agents.includes(id))
+  )
+    throw badRequest('Choose eligible agents within the plan limit.');
+  if (current && current.plan.code !== code) {
+    const down = current.plan.agent_limit > plan.agent_limit;
+    if (current.plan.options?.[down ? 'downgrade' : 'upgrade'] === false)
+      throw forbidden('Changing this plan is disabled.');
+  }
+  if (
+    current &&
+    (
+      await query('SELECT 1 FROM studio_passes WHERE user_id=$1 AND kind=$2 AND starts>now() AND stopped_at IS NULL', [
+        user.id,
+        plan.kind,
+      ])
+    ).rowCount
+  ) {
+    throw conflict('A paid term is already scheduled. Contact support to change it.');
+  }
+  if (trial) {
+    if (plan.kind !== 'workspace' || !opt.trial) throw forbidden('No trial available.');
+    return withTransaction(async (c) => {
+      await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [user.id]);
+      if ((await c.query("SELECT 1 FROM studio_passes WHERE user_id=$1 AND kind='workspace'", [user.id])).rowCount)
+        throw conflict('Trials are for first-time customers.');
+      const {
+        rows: [pass],
+      } = await c.query(
+        `INSERT INTO studio_passes(user_id,kind,plan,ends) VALUES($1,'workspace',$2,now()+interval '1 day'*$3::int) RETURNING *`,
+        [user.id, { ...plan, trial: true, tokens: 0, price: 0 }, opt.trial],
+      );
+      await provision(c, user.id, pass, selected);
+      return { trial: true };
+    });
+  }
+  const reference = 'GOSP-' + randomUUID();
+  const amount = quote(plan, period);
+  const snapshot = {
+    ...plan,
+    period,
+    selected,
+    days: period === 'annual' ? 365 : plan.days,
+    price: amount,
+    previous: current?.id || null,
+  };
+  await query('INSERT INTO studio_invoices(reference,user_id,plan,amount) VALUES($1,$2,$3,$4)', [
+    reference,
+    user.id,
+    snapshot,
+    amount,
+  ]);
+  const result = await initializeTransaction({
+    email: user.email,
+    currency: opt.currency || 'NGN',
+    amountKobo: amount,
+    reference,
+    callbackUrl: config.frontendUrl + (oauth ? '/oauth/authorize' : '/dashboard/ai/plans') + '?reference=' + reference,
+    metadata: { purpose: 'studio', plan: code, user_id: user.id },
+  });
+  return { reference, authorizationUrl: result.authorization_url };
+}
+export async function refundStudio(reference) {
+  const { rowCount, rows } = await query(
+    "UPDATE studio_invoices SET refund_status='requested' WHERE reference=$1 AND status='paid' AND refund_status IS NULL AND transaction_id IS NOT NULL RETURNING transaction_id",
+    [reference],
+  );
+  if (!rowCount) throw conflict('Refund unavailable or already requested.');
+  try {
+    const result = await requestRefund(rows[0].transaction_id);
+    if (result.status === 'processed') await reverseStudio(reference, 'refunded');
+  } catch (err) {
+    await query("UPDATE studio_invoices SET refund_status='review' WHERE reference=$1 AND refund_status='requested'", [
+      reference,
+    ]);
+    throw err;
+  }
+}
+export async function reverseStudio(reference, status) {
+  await withTransaction(async (c) => {
+    const {
+      rows: [bill],
+    } = await c.query(
+      "UPDATE studio_invoices SET refund_status=$2,status=$2 WHERE reference=$1 AND status IN ('paid','pending','failed') RETURNING user_id",
+      [reference, status],
+    );
+    if (!bill) return;
+    await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [bill.user_id]);
+    await c.query('UPDATE studio_passes SET stopped_at=now() WHERE reference=$1', [reference]);
+    await c.query(
+      `INSERT INTO studio_ledger(entry,user_id,amount,valid_from,reason)
+      SELECT 'reverse:'||entry,user_id,-amount,valid_from,$2 FROM studio_ledger WHERE entry=$1 ON CONFLICT DO NOTHING`,
+      [reference, status],
+    );
+  });
+}
+export async function verifyStudio(reference, user) {
+  const {
+    rows: [row],
+  } = await query('SELECT status FROM studio_invoices WHERE reference=$1 AND ($2::uuid IS NULL OR user_id=$2)', [
+    reference,
+    user,
+  ]);
+  if (!row) throw notFound();
+  if (row.status === 'failed' && user == null)
+    await query("UPDATE studio_invoices SET status='pending' WHERE reference=$1 AND status='failed'", [reference]);
+  else if (row.status !== 'pending') return { paid: row.status === 'paid', status: row.status };
+  const tx = await verifyTransaction(reference);
+  if (tx.status !== 'success') {
+    const status = ['failed', 'abandoned'].includes(tx.status) ? 'failed' : 'pending';
+    if (status === 'failed')
+      await query("UPDATE studio_invoices SET status='failed' WHERE reference=$1 AND status='pending'", [reference]);
+    return { paid: false, status };
+  }
+  return withTransaction(async (client) => {
+    const {
+      rows: [bill],
+    } = await client.query('SELECT * FROM studio_invoices WHERE reference=$1 FOR UPDATE', [reference]);
+    if (bill.status !== 'pending') return { paid: bill.status === 'paid', status: bill.status };
+    if (
+      tx.reference !== reference ||
+      !tx.id ||
+      Number(tx.amount) !== bill.amount ||
+      tx.currency !== (bill.plan.options?.currency || 'NGN')
+    ) {
+      await client.query("UPDATE studio_invoices SET status='review' WHERE reference=$1", [reference]);
+      return { paid: false, status: 'review' };
+    }
+    const { user_id: owner, plan } = bill;
+    await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [owner]);
+    let starts = null;
+    if (plan.kind !== 'topup') {
+      const {
+        rows: [last],
+      } = await client.query(
+        `SELECT id,plan,ends FROM studio_passes WHERE user_id=$1 AND kind=$2 AND ends>now()
+        AND stopped_at IS NULL ORDER BY ends DESC LIMIT 1 FOR UPDATE`,
+        [owner, plan.kind],
+      );
+      if (last && last.id !== plan.previous) {
+        await client.query("UPDATE studio_invoices SET status='review' WHERE reference=$1", [reference]);
+        return { paid: false, status: 'review' };
+      }
+      if (last?.plan.code === plan.code && !last.plan.trial) starts = last.ends;
+      else if (last && !last.plan.trial && last.plan.agent_limit > plan.agent_limit) {
+        starts = last.ends;
+        await client.query("UPDATE studio_passes SET grace_until=ends+$2::int*interval '1 day' WHERE id=$1", [
+          last.id,
+          last.plan.options?.grace ?? 7,
+        ]);
+      } else if (last) await client.query('UPDATE studio_passes SET stopped_at=now() WHERE id=$1', [last.id]);
+      const {
+        rows: [pass],
+      } = await client.query(
+        `INSERT INTO studio_passes(user_id,kind,plan,starts,ends,reference)
+        SELECT $1,$2,$3,at_time,at_time+($4::int*interval '1 day'),$5 FROM (SELECT coalesce($6::timestamptz,now()) AS at_time) t RETURNING *`,
+        [owner, plan.kind, plan, plan.days, reference, starts],
+      );
+      await provision(client, owner, pass, plan.selected || []);
+    }
+    if (plan.kind !== 'mcp')
+      await client.query(
+        `INSERT INTO studio_ledger(entry,user_id,amount,reason,valid_from)
+      VALUES($1,$2,$3,$4,coalesce($5::timestamptz,now()))`,
+        [reference, owner, plan.tokens, plan.kind, starts],
+      );
+    await client.query("UPDATE studio_invoices SET status='paid',paid_at=now(),transaction_id=$2 WHERE reference=$1", [
+      reference,
+      String(tx.id),
+    ]);
+    return { paid: true, status: 'paid' };
+  });
+}
+
+// Lock the current period to serialize counters and limits across all MCP sessions.
+export async function meterMcp(user) {
+  return withTransaction(async (client) => {
+    const pass = await passFor(user, 'mcp', client, true);
+    if (!pass) throw forbidden('An active Ghost Offers MCP subscription is required.');
+    const { rowCount } = await client.query(
+      `UPDATE studio_passes SET requests=requests+1,
+      recent=CASE WHEN window_start<=now()-interval '1 minute' THEN 1 ELSE recent+1 END,
+      window_start=CASE WHEN window_start<=now()-interval '1 minute' THEN now() ELSE window_start END
+      WHERE id=$1 AND requests<$2 AND (recent<$3 OR window_start<=now()-interval '1 minute')`,
+      [pass.id, pass.plan.request_limit, pass.plan.rpm],
+    );
+    if (!rowCount) throw new HttpError(429, 'MCP request limit reached. Check your current plan and minute limit.');
+    return pass;
+  });
+}
+export async function mcpAgents(user, pass, client = db) {
+  const { rows } = await client.query(
+    `SELECT agent_id,share_brain FROM ai_agent_subscriptions WHERE user_id=$1
+    AND mcp_enabled AND ai_access_basis(id) IS NOT NULL ORDER BY created_at,id LIMIT $2`,
+    [user, pass.plan.agent_limit],
+  );
+  return rows;
+}
+export async function countExecution(client, user, agent, kind) {
+  const pass = await passFor(user, kind, client, true);
+  if (!pass) throw forbidden('An active ' + kind + ' subscription is required.');
+  if (kind === 'mcp' && !(await mcpAgents(user, pass, client)).some((a) => a.agent_id === agent))
+    throw forbidden('Agent unavailable on this MCP plan.');
+  const column = kind === 'mcp' && pass.kind === 'workspace' ? 'remote_executions' : 'executions';
+  const { rowCount } = await client.query(
+    `UPDATE studio_passes SET ${column}=${column}+1 WHERE id=$1 AND ${column}<$2`,
+    [pass.id, pass.plan.execution_limit],
+  );
+  if (!rowCount) throw forbidden('Execution allowance exhausted for this term.');
+  return pass;
+}
+export async function reserve(job, amount) {
+  return withTransaction(async (client) => {
+    await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [job.user_id]);
+    const {
+      rows: [task],
+    } = await client.query(
+      "SELECT pass_id FROM ai_agent_executions WHERE id=$1 AND status='running' AND attempts=$2 FOR UPDATE",
+      [job.id, job.attempts],
+    );
+    if (!task) throw conflict('Job no longer running.');
+    if (
+      task.pass_id &&
+      !(
+        await client.query(
+          `SELECT id FROM studio_passes WHERE user_id=$1 AND id=$2 AND kind='workspace' AND ${currentPass}`,
+          [job.user_id, task.pass_id],
+        )
+      ).rowCount
+    )
+      throw forbidden('Workspace term ended.');
+    if (!task.pass_id) {
+      const pass = await countExecution(client, job.user_id, job.agent_id, 'workspace');
+      await client.query('UPDATE ai_agent_executions SET pass_id=$2 WHERE id=$1', [job.id, pass.id]);
+    }
+    if ((await balance(job.user_id, client)) < amount)
+      throw Object.assign(forbidden(), {
+        publicMessage: 'Insufficient Workspace tokens. Top up or shorten this request.',
+      });
+    await client.query(
+      "INSERT INTO studio_ledger(entry,user_id,amount,execution_id,reason) VALUES($1,$2,$3,$4,'hold')",
+      ['hold:' + job.id, job.user_id, -amount, job.id],
+    );
+  });
+}
+export async function settle(job, used) {
+  // Each hold has exactly one matching adjustment, even after a retry or cancellation.
+  await query(
+    `INSERT INTO studio_ledger(entry,user_id,amount,execution_id,reason)
+    SELECT $1,user_id, -amount-least(-amount,$2::bigint),execution_id,'settlement' FROM studio_ledger WHERE entry=$3
+    ON CONFLICT DO NOTHING`,
+    ['settle:' + job.id, used, 'hold:' + job.id],
+  );
+}
+export async function recoverHolds() {
+  await query(`INSERT INTO studio_ledger(entry,user_id,amount,execution_id,reason)
+    SELECT 'settle:'||l.execution_id,l.user_id,-l.amount,l.execution_id,'released' FROM studio_ledger l
+    JOIN ai_agent_executions e ON e.id=l.execution_id WHERE l.reason='hold' AND e.status IN ('cancelled','failed','queued')
+    AND l.created_at<now()-interval '4 minutes' AND NOT EXISTS (SELECT FROM studio_ledger x WHERE x.entry='settle:'||l.execution_id)
+    ON CONFLICT DO NOTHING`);
+}

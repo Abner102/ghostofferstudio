@@ -1,3 +1,5 @@
+import { versionAdminEdit } from '../services/brain-registry.js';
+import { adminBrain } from './brains.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTransaction } from '../db/pool.js';
@@ -9,6 +11,7 @@ import { cloudinaryConfigured, destroyAsset, uploadSignature } from '../services
 import { config } from '../config.js';
 
 const router = Router();
+router.use('/brain',adminBrain);
 const slug = z.string().trim().toLowerCase().min(2).max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Use lowercase letters, numbers and hyphens.');
 const folderInput = z.object({
   name: z.string().trim().min(1).max(120),
@@ -23,6 +26,8 @@ const agentInput = z.object({
   description: z.string().trim().max(5000).default(''),
   icon: z.string().trim().min(1).max(60).default('sparkles'),
   cover_url: optImageUrl,
+  public_skills:z.string().trim().max(1000).default(''),
+  public_workflows:z.string().trim().max(1000).default(''),
   capabilities: z.array(z.string().trim().min(1).max(240)).max(40).default([]),
   backend_agent_id: optText(240),
   system_prompt: z.string().trim().max(30000).default(''),
@@ -30,6 +35,8 @@ const agentInput = z.object({
   price_minor: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
   yearly_price_minor: z.union([z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER), z.literal(''), z.null()]).optional().transform((v) => v === '' || v == null ? null : v),
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).default('NGN'),
+  included_tier: z.enum(['vip','vvip']).nullable().default(null),
+  plan_only: z.boolean().default(false),
   billing_period: z.enum(['monthly', 'yearly', 'one_time']).default('monthly'),
   trial_days: z.coerce.number().int().min(0).max(90).default(0),
   usage_limit: z.union([z.coerce.number().int().positive(), z.literal(''), z.null()]).optional().transform((v) => v === '' || v == null ? null : v),
@@ -281,6 +288,7 @@ router.get('/agents', ah(async (req, res) => {
 
 router.post('/agents', ah(async (req, res) => {
   const data = parse(agentInput, req.body);
+  if (data.plan_only && !data.included_tier) throw badRequest('Choose a membership plan.');
   if (data.status === 'published' && (!data.backend_agent_id || !data.system_prompt)) throw badRequest('Connect a real backend agent and add its private instructions before publishing.');
   const columns = Object.keys(data);
   const { rows } = await query(
@@ -306,21 +314,26 @@ router.post('/agents/:id/duplicate', ah(async (req, res) => {
 
 router.patch('/agents/:id', ah(async (req, res) => {
   const id = parse(uuid, req.params.id);
-  const { rows: existing } = await query('SELECT * FROM ai_agents WHERE id = $1', [id]);
-  if (!existing.length) throw notFound('Agent not found.');
   const data = parse(agentInput.partial(), req.body);
-  const next = { ...existing[0], ...data };
-  if (next.status === 'published' && (!next.backend_agent_id || !next.system_prompt)) throw badRequest('Connect a real backend agent and add its private instructions before publishing.');
   const keys = Object.keys(data);
-  if (!keys.length) return res.json({ item: existing[0] });
+  const item=await withTransaction(async client=>{
+  const { rows: existing } = await client.query('SELECT * FROM ai_agents WHERE id = $1 FOR UPDATE', [id]);
+  if (!existing.length) throw notFound('Agent not found.');
+  const next = { ...existing[0], ...data };
+  if(next.plan_only && !next.included_tier) throw badRequest('Choose a membership plan.');
+  if (next.status === 'published' && (!next.backend_agent_id || !next.system_prompt)) throw badRequest('Connect a real backend agent and add its private instructions before publishing.');
+  if (!keys.length) return existing[0];
   const values = keys.map((k) => ['capabilities', 'execution_config'].includes(k) ? JSON.stringify(data[k]) : data[k]);
-  const { rows } = await query(
+  const { rows } = await client.query(
     `UPDATE ai_agents SET ${keys.map((k, i) => `${k} = $${i + 2}${['capabilities', 'execution_config'].includes(k) ? '::jsonb' : ''}`).join(', ')},
        updated_by = $${keys.length + 2}, updated_at = now() WHERE id = $1 RETURNING *`,
     [id, ...values, req.user.id],
   );
+  await versionAdminEdit(client,existing[0],rows[0],req.user.id);
+  return rows[0];
+  });
   await audit(req, 'ghost_ai.agent.updated', 'ai_agent', id, { fields: keys });
-  res.json({ item: rows[0] });
+  res.json({item});
 }));
 
 router.delete('/agents/:id', ah(async (req, res) => {

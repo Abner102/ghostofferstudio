@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
-  BarChart3, Bell, CalendarRange, Clapperboard, Layers, LayoutGrid, PieChart, PlusSquare, Radio, ClipboardList, CreditCard, Crown, Eye, Film, FolderOpen, Bot, FolderTree,
+  Settings2,Cpu, BarChart3, Bell, CalendarRange, Clapperboard, Layers, LayoutGrid, PieChart, PlusSquare, Radio, ClipboardList, CreditCard, Crown, Eye, Film, FolderOpen, Bot, FolderTree,
   History, ImageIcon, Inbox, Megaphone, PenSquare, ShieldOff, Activity, LayoutTemplate, LogOut, Mail, Menu, MessageCircle, MessageCircleQuestion, Plug, ToggleRight,
   Newspaper, Send, Users, Video, X,
 } from 'lucide-react';
@@ -29,6 +29,13 @@ const GROUPS = [
     ['/admin/ghost-ai/folders', 'Agent folders', FolderTree],
   ]],
   ['Training', [
+    ['/admin/studio','Agent Plans & Subscriptions',Cpu],
+    ['/admin/ghost-ai?view=brain','Central Agent Repository',FolderTree],
+    ['/admin/team','Main Admin Management',Users],
+    ['/admin/team?view=create','Create Main Admin',PlusSquare],
+    ['/admin/team?view=permissions','Admin Permissions',Settings2],
+    ['/admin/team?view=logs','Admin Activity Logs',History],
+    ['/admin/youtube-live', 'YouTube Live Scheduler', CalendarRange],
     ['/admin/live', 'Live rooms', Radio],
     ['/admin/programs', 'Programs & schedule', CalendarRange],
     ['/admin/videos', 'Video centre', Video],
@@ -65,7 +72,7 @@ export default function AdminLayout() {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const location = useLocation();
-  useEffect(() => setOpen(false), [location.pathname]);
+  useEffect(() => setOpen(false), [location.pathname,location.search]);
 
   const nav = (
     <nav className="flex h-full flex-col" aria-label="Admin">
@@ -78,7 +85,7 @@ export default function AdminLayout() {
             <ul className="space-y-0.5">
               {links.map(([to, label, Icon, end]) => (
                 <li key={to}>
-                  <NavLink to={to} end={end} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${isActive ? 'bg-white text-slate-900' : 'text-slate-300 hover:bg-white/10'}`}>
+                  <NavLink to={to} end={end} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${isActive && (!to.includes('?') || to===location.pathname+location.search) && !(to==='/admin/team'&&location.search) ? 'bg-white text-slate-900' : 'text-slate-300 hover:bg-white/10'}`}>
                     <Icon className="h-4 w-4" /> {label}
                   </NavLink>
                 </li>

@@ -1,3 +1,6 @@
+import {ownerTeam} from './main-admin.js';
+import {adminStudio} from './studio.js';
+import { adminYoutube } from './youtube-live.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
@@ -31,6 +34,7 @@ import ghostAiRoutes from './admin-ghost-ai.js';
 const router = Router();
 // Every admin route requires a logged-in Super Admin. Checked on the server for every request.
 router.use(requireAuth, requireSuperAdmin);
+router.use('/team',ownerTeam);
 // Any successful admin change may affect the public website, so its short-lived cache is cleared.
 router.use((req, res, next) => {
   if (req.method !== 'GET') res.on('finish', () => { if (res.statusCode < 400) invalidateSiteCache(); });
@@ -43,6 +47,8 @@ router.use(campaignRoutes);
 router.use(announcementRoutes);
 router.use(videoRoutes);
 router.use(featureCardRoutes);
+router.use('/youtube-live',adminYoutube);
+router.use('/studio',adminStudio);
 router.use(liveRoutes);
 router.use('/ghost-ai', ghostAiRoutes);
 
@@ -220,7 +226,7 @@ router.patch('/users/:id', ah(async (req, res) => {
     `UPDATE users SET is_active = COALESCE($2, is_active), role = COALESCE($3, role),
             token_version = CASE WHEN $2 = FALSE OR $3 IS NOT NULL THEN token_version + 1 ELSE token_version END,
             updated_at = now()
-      WHERE id = $1 RETURNING id, is_active, role`,
+      WHERE id = $1 AND role<>'main_admin' RETURNING id, is_active, role`,
     [id, data.is_active ?? null, data.role ?? null],
   );
   if (!rows.length) throw notFound('Member not found.');
@@ -234,7 +240,7 @@ router.post('/users/:id/reset-password', ah(async (req, res) => {
   const temp = `Gop-${crypto.randomBytes(6).toString('base64url')}${crypto.randomInt(10, 100)}`;
   const hash = await bcrypt.hash(temp, 12);
   const { rowCount } = await query(
-    'UPDATE users SET password_hash = $2, token_version = token_version + 1, updated_at = now() WHERE id = $1',
+    'UPDATE users SET password_hash = $2, token_version = token_version + 1, updated_at = now() WHERE id = $1 AND role<>\'main_admin\'',
     [id, hash],
   );
   if (!rowCount) throw notFound('Member not found.');

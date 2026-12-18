@@ -2283,6 +2283,7 @@ console.log('Feature catalogue');
 
   await test('ChatGPT OAuth discovery, CIMD, PKCE, refresh rotation, Streamable HTTP and revocation', async () => {
     const member = await register('MCP User', 'mcp.user@example.com');
+    await pool.query("INSERT INTO studio_passes(user_id,kind,plan,ends) SELECT u.id,'mcp',to_jsonb(p),now()+interval '1 day' FROM users u CROSS JOIN studio_plans p WHERE p.code='remote' AND u.email='mcp.user@example.com'");
     const authMetadata = await api('GET', '/.well-known/oauth-authorization-server');
     expectStatus(authMetadata, 200);
     assert.equal(authMetadata.body.issuer, 'http://localhost:4000');
@@ -2453,6 +2454,7 @@ console.log('Feature catalogue');
     const subscription = subscriptions.body.items.find((s) => s.agent_id === created.body.item.id);
     assert.equal(subscription.status, 'active');
     assert.equal(Number(subscription.price_minor), 2500);
+    await pool.query('UPDATE studio_policy SET byok=true');
     const providerSaved = await api('PUT', `/api/member/agent-subscriptions/${subscription.id}/model-provider`, { token: customer, body: { provider: 'anthropic', model: 'claude-test-model', api_key: 'anthropic-test-key-12345' } });
     expectStatus(providerSaved, 200);
     assert.equal(providerSaved.body.configured, true);

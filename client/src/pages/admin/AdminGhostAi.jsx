@@ -1,3 +1,4 @@
+import BrainAdmin from './BrainAdmin';
 import { useEffect, useMemo, useState } from 'react';
 import { ClipboardList, FolderPlus, Pencil, Plus, Sparkles, Trash2, Files, Copy } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
@@ -16,7 +17,7 @@ const price = (minor, currency) => new Intl.NumberFormat(undefined, { style: 'cu
 
 export default function AdminGhostAi({ foldersOnly = false }) {
   const [params, setParams] = useSearchParams();
-  const activeView = foldersOnly || params.get('view') === 'folders' ? 'folders' : 'agents';
+  const activeView = foldersOnly ? 'folders' : params.get('view') || 'agents';
   const [folders, setFolders] = useState([]);
   const [agents, setAgents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -88,12 +89,13 @@ export default function AdminGhostAi({ foldersOnly = false }) {
           : <button className="btn btn-green" onClick={() => setEditingAgent({ ...BLANK_AGENT })}><Plus className="h-4 w-4" /> Create new agent</button>} />
       <div className="mb-5 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         <button className={`btn btn-sm ${activeView === 'overview' ? 'btn-green' : 'btn-outline'}`} onClick={() => { setParams({ view: 'overview' }); }}>Overview & operations</button>
+        <button className={`btn btn-sm ${activeView==='brain'?'btn-green':'btn-outline'}`} onClick={()=>setParams({view:'brain'})}>Agentic AI Library</button>
         <button className={`btn btn-sm ${activeView === 'agents' ? 'btn-green' : 'btn-outline'}`} onClick={() => { setParams({}); }}>Agent management</button>
         <button className={`btn btn-sm ${activeView === 'folders' ? 'btn-green' : 'btn-outline'}`} onClick={() => { setParams({ view: 'folders' }); }}>Agent folders</button>
       </div>
       <Notice tone="blue">Publishing requires a backend agent ID. Agent prompts, execution settings and credentials stay on the server and are never included in customer catalog responses.</Notice>
 
-      {activeView === 'overview' && overview ? <GhostAiOverview overview={overview} connections={adminConnections} subscriptions={adminSubscriptions} activity={activity} refresh={reload} /> : activeView === 'folders' ? (
+      {activeView==='brain' ? <BrainAdmin agents={agents} refresh={reload}/> : activeView === 'overview' && overview ? <GhostAiOverview overview={overview} connections={adminConnections} subscriptions={adminSubscriptions} activity={activity} refresh={reload} /> : activeView === 'folders' ? (
         <section className="card mt-5 divide-y divide-slate-100">
           {folders.length ? folders.map((f) => (
             <div key={f.id} className="flex flex-wrap items-center gap-3 p-4">
@@ -204,6 +206,14 @@ function AgentEditor({ agent, folders, onClose, onSave }) {
           <Field label="Monthly price (minor units)" hint="For NGN, 1000000 = ₦10,000"><input className="input" type="number" min="0" step="1" value={form.price_minor} onChange={(e) => set('price_minor', e.target.value)} /></Field>
           <Field label="Yearly price (minor units, optional)" hint="Leave blank to offer monthly only"><input className="input" type="number" min="0" step="1" value={form.yearly_price_minor ?? ''} onChange={(e) => set('yearly_price_minor', e.target.value)} /></Field>
       <Field label="Currency"><input className="input" maxLength={3} value={form.currency} onChange={(e) => set('currency', e.target.value.toUpperCase())} /></Field>
+      <Field label="Public skills overview"><textarea className="input" maxLength={1000} value={form.public_skills||''} onChange={e=>set('public_skills',e.target.value)}/></Field>
+      <Field label="Public workflow overview"><textarea className="input" maxLength={1000} value={form.public_workflows||''} onChange={e=>set('public_workflows',e.target.value)}/></Field>
+      <Field label="Included membership" hint="Publishing grants access automatically to eligible members.">
+        <select className="input" value={form.included_tier||''} onChange={e=>setForm({...form,included_tier:e.target.value||null,plan_only:!!e.target.value&&!!form.plan_only})}>
+          <option value="">Individual subscriptions only</option><option value="vip">VIP and VVIP</option><option value="vvip">VVIP only</option>
+        </select>
+      </Field>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!form.plan_only} disabled={!form.included_tier} onChange={e=>set('plan_only',e.target.checked)}/>Require this membership for new customers</label>
       <Field label="Billing period"><select className="input" value={form.billing_period} onChange={(e) => set('billing_period', e.target.value)}><option value="monthly">Monthly</option><option value="yearly">Yearly</option><option value="one_time">One time</option></select></Field>
       <Field label="Trial days (not applied at checkout)" hint="Paystack checkout currently charges immediately; this value is stored for future trial support."><input className="input" type="number" min="0" max="90" value={form.trial_days} onChange={(e) => set('trial_days', e.target.value)} /></Field>
       <Field label="Execution limit per billing period"><input className="input" type="number" min="1" value={form.usage_limit ?? ''} onChange={(e) => set('usage_limit', e.target.value)} placeholder="Unlimited" /></Field>

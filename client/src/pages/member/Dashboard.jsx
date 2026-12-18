@@ -1,3 +1,5 @@
+import YoutubeLive from './YoutubeLive';
+import {CommandOverview} from './CommandCentre';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight, Bell, BookOpen, CalendarDays, CheckCircle2, ClipboardList, Crown, ExternalLink, FolderDown, Gem, Lock,
@@ -131,6 +133,8 @@ export default function Dashboard() {
 
   return (
     <div className="stagger space-y-8">
+      <YoutubeLive/>
+      <CommandOverview/>
       <LiveBanner />
       {/* Welcome */}
       <section className={`animate-gradient relative overflow-hidden rounded-3xl p-6 shadow-xl sm:p-8 ${vvip

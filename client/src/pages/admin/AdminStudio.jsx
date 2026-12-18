@@ -1,0 +1,715 @@
+import { useState, useEffect } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { api } from '../../lib/api';
+import { ErrorBox, PageLoader, useToast } from '../../components/ui';
+import { AdminTitle } from './adminKit';
+const primary = 'btn btn-green btn-sm',
+  btn = 'btn btn-outline btn-sm';
+const tabs = {
+  plans: 'Agent Plans',
+  market: 'Agent Marketplace Management',
+  addons: 'Add-on Management',
+  subscriptions: 'Subscription Management',
+  assignments: 'Customer Agent Assignments',
+  payments: 'Billing and Payments',
+  credits: 'AI Credits',
+  analytics: 'Subscription Analytics',
+  models: 'Model gateway',
+  plugins: 'Plugins',
+  ideas: 'Improvement Centre',
+};
+const endpoint = '/admin/studio';
+const blank = {
+  code: '',
+  name: '',
+  kind: 'workspace',
+  price: 0,
+  enabled: false,
+  tokens: 0,
+  days: 30,
+  agent_limit: 1,
+  plugin_limit: 0,
+  request_limit: 1000,
+  execution_limit: 100,
+  rpm: 20,
+  premium: false,
+  backend_model: false,
+  request_cost: 0,
+  storage_cost: 0,
+  tool_cost: 0,
+  agents: [],
+  options: {},
+};
+const options = {
+  currency: 'NGN',
+  annual: 0,
+  tax: 0,
+  discount: 0,
+  until: '',
+  storage: 50,
+  grace: 7,
+  support: 'Standard',
+  features: '',
+  trial: 0,
+  include_mcp: false,
+  upgrade: true,
+  downgrade: true,
+  priority: false,
+};
+const labels = {
+  annual: 'Annual price in minor units (0 disables)',
+  code: 'Unique plan code',
+  name: 'Name',
+  price: 'Price per term in minor units',
+  kind: 'Service',
+  days: 'Days per term',
+  tokens: 'Tokens per term',
+  agent_limit: 'Included agent slots',
+  plugin_limit: 'Connected accounts',
+  request_limit: 'MCP requests per term',
+  execution_limit: 'Executions per term',
+  rpm: 'Requests per minute',
+  premium: 'Premium model access',
+  enabled: 'Available for sale',
+  backend_model: 'Include backend inference on MCP',
+  request_cost: 'Cost per request (micro USD)',
+  storage_cost: 'Storage per term (micro USD)',
+  tool_cost: 'Tool overhead (micro USD)',
+  tax: 'Tax in basis points (100 = 1%)',
+  discount: 'Discount %',
+  until: 'Discount end date',
+  storage: 'Storage (MiB)',
+  grace: 'Downgrade grace days',
+  trial: 'First-time trial days (no free credits)',
+  priority: 'Priority processing',
+  upgrade: 'Allow upgrades',
+  downgrade: 'Allow downgrades',
+  include_mcp: 'Include MCP access',
+  support: 'Support level',
+  features: 'Features shown to customers',
+  currency: 'Billing currency',
+};
+const format = (amount, currency) =>
+  new Intl.NumberFormat(undefined, { style: 'currency', currency: currency || 'NGN' }).format(Number(amount) / 100);
+function Fields({ form, change, keys, choices = {}, locked = [], names = {} }) {
+  return (
+    <div className="grid min-w-0 gap-3 text-sm md:grid-cols-2 xl:grid-cols-3">
+      {keys.map((k) => {
+        const v = form[k],
+          label = names[k] || labels[k] || k.replaceAll('_', ' '),
+          set = (next) => change({ ...form, [k]: next });
+        if (typeof v === 'boolean')
+          return (
+            <label key={k} className="flex items-center gap-2">
+              <input type="checkbox" checked={v} onChange={(e) => set(e.target.checked)} />
+              {label}
+            </label>
+          );
+        const attr = {
+          className: 'input mt-1',
+          value: v ?? '',
+          disabled: locked.includes(k),
+          onChange: (e) => set(typeof v === 'number' ? Number(e.target.value) : e.target.value),
+        };
+        return (
+          <label className="min-w-0 font-medium" key={k}>
+            {label}
+            {choices[k] ? (
+              <select {...attr}>
+                {choices[k].map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            ) : ['instructions_public', 'use_cases', 'features'].includes(k) ? (
+              <textarea {...attr} />
+            ) : (
+              <input
+                type={typeof v === 'number' ? 'number' : k === 'until' ? 'date' : 'text'}
+                min={0}
+                required={k !== 'until'}
+                {...attr}
+              />
+            )}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+function Checks({ list, values, set }) {
+  return (
+    <div className="flex max-h-60 flex-wrap gap-2 overflow-auto">
+      {list.map(([id, name]) => (
+        <label className="rounded-lg bg-slate-100 p-2 text-sm" key={id}>
+          <input
+            type="checkbox"
+            checked={values.includes(id)}
+            onChange={(e) => set(e.target.checked ? [...values, id] : values.filter((x) => x !== id))}
+          />{' '}
+          {name}
+        </label>
+      ))}
+      {!list.length && <small>No options configured.</small>}
+    </div>
+  );
+}
+function Plan({ data, initial, act, busy }) {
+  const [form, set] = useState({ ...initial, options: { ...options, ...initial.options } });
+  const service = form.kind !== 'topup';
+  return (
+    <form
+      className="card space-y-5 p-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        act('plan', form);
+      }}
+    >
+      <h2 className="font-bold">{initial.code ? 'Edit ' + initial.name : 'Create New Plan'}</h2>
+      <Fields
+        form={form}
+        change={set}
+        keys={[
+          'code',
+          'kind',
+          'name',
+          'price',
+          'enabled',
+          ...(form.kind === 'mcp' ? [] : ['tokens']),
+          ...(service
+            ? [
+                'days',
+                'agent_limit',
+                'plugin_limit',
+                'execution_limit',
+                'request_limit',
+                'rpm',
+                'premium',
+                'backend_model',
+                'storage_cost',
+                'tool_cost',
+                'request_cost',
+              ]
+            : []),
+        ]}
+        locked={initial.code ? ['code', 'kind'] : []}
+        choices={{ kind: ['workspace', 'mcp', 'topup'] }}
+      />
+      <Fields
+        form={form.options}
+        change={(o) => set({ ...form, options: o })}
+        keys={[
+          'currency',
+          'discount',
+          'tax',
+          'until',
+          'features',
+          ...(service ? ['annual', 'upgrade', 'downgrade', 'storage', 'support'] : []),
+          ...(form.kind === 'workspace' ? ['include_mcp', 'priority', 'trial', 'grace'] : []),
+        ]}
+        choices={{ currency: ['NGN', 'USD', 'GHS', 'KES', 'ZAR'] }}
+      />
+      {form.kind === 'workspace' && (
+        <>
+          <p className="text-sm">
+            Eligible agents · customers may choose up to {form.agent_limit} from this list. Only published listings are
+            selectable at checkout.
+          </p>
+          <Checks
+            list={data.agents.map((a) => [a.id, a.name + ' · ' + a.status])}
+            values={form.agents}
+            set={(agents) => set({ ...form, agents })}
+          />
+        </>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button disabled={busy} className={primary}>
+          Save plan
+        </button>
+        {initial.code && (
+          <button
+            type="button"
+            disabled={busy}
+            className={btn}
+            onClick={() => act('plan', { ...initial, archived: !initial.archived, enabled: false })}
+          >
+            {initial.archived ? 'Restore as draft' : 'Archive plan'}
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+function Model({ data, initial, act, busy }) {
+  const [m, set] = useState(initial);
+  return (
+    <form
+      className="card space-y-4 p-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        act('model', m);
+      }}
+    >
+      <p className="text-sm">
+        Use the exact installed model ID. For Qwen, DeepSeek, Llama or Mistral select your configured Ollama or
+        compatible server. The lowest priority number runs first. Provider credentials stay on the server.
+      </p>
+      <Fields
+        form={m}
+        change={set}
+        names={{
+          enabled: 'Enabled',
+          premium: 'Premium only',
+          input_cost: 'Input cost per million tokens (micro USD)',
+          output_cost: 'Output cost per million tokens (micro USD)',
+        }}
+        choices={{ provider: [...new Set([m.provider, ...data.providers])] }}
+        keys={['label', 'provider', 'model', 'priority', 'input_cost', 'output_cost', 'rpm', 'enabled', 'premium']}
+      />
+      <button className={primary} disabled={busy}>
+        Save model
+      </button>
+      {initial.id && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            className={btn}
+            disabled={busy || !initial.enabled}
+            type="button"
+            onClick={() => act('health', { id: m.id })}
+          >
+            Run billable health check
+          </button>
+          {initial.configured ? 'Configured' : 'Credentials missing'} ·{' '}
+          {initial.healthy == null ? 'Unchecked' : initial.healthy ? 'Healthy' : 'Unavailable'}
+        </div>
+      )}
+    </form>
+  );
+}
+function Agent({ data, initial, act, busy }) {
+  const [a, set] = useState({ ...initial, addon_price: initial.addon_price || 0 });
+  return (
+    <form
+      className="card space-y-4 p-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        act('agent', a);
+      }}
+    >
+      <strong>
+        {a.name} · {a.status}
+      </strong>
+      <Fields
+        form={a}
+        change={set}
+        choices={{ sales_mode: ['individual', 'addon', 'exclusive', 'hidden'] }}
+        names={{
+          instructions_public: 'Public operating guidance',
+          use_cases: 'Use cases',
+          sales_mode: 'Purchase availability',
+          addon_price: 'One-time add-on price in ' + a.currency + ' minor units',
+        }}
+        keys={['sales_mode', 'addon_price', 'use_cases', 'instructions_public']}
+      />
+      <p>Approved models</p>
+      <Checks
+        list={data.models.map((m) => [m.id, m.label])}
+        values={a.studio_models}
+        set={(studio_models) => set({ ...a, studio_models })}
+      />
+      <p>Supported integrations</p>
+      <Checks
+        list={data.plugins.map((p) => [p.provider, p.name])}
+        values={a.integrations}
+        set={(integrations) => set({ ...a, integrations })}
+      />
+      <button disabled={busy} className={primary}>
+        Save agent permissions
+      </button>
+    </form>
+  );
+}
+function Report({ items }) {
+  if (!items.length) return <p className="text-sm text-slate-500">No matching records.</p>;
+  return (
+    <div className="max-h-96 overflow-auto rounded-xl border bg-white">
+      <table className="w-full whitespace-nowrap text-left text-xs">
+        <thead className="sticky top-0 bg-slate-100">
+          <tr>
+            {Object.keys(items[0]).map((k) => (
+              <th key={k} className="p-3 capitalize">
+                {k.replaceAll('_', ' ')}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((r, i) => (
+            <tr key={i} className="border-t">
+              {Object.entries(r).map(([k, v]) => (
+                <td key={k} className="p-3">
+                  {String(v ?? '—')}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+function Analytics({ data }) {
+  const [stats, set] = useState(null),
+    [error, fail] = useState('');
+  async function load(params) {
+    try {
+      set(await api(endpoint + '/analytics?' + params));
+      fail('');
+    } catch (e) {
+      fail(e.message);
+    }
+  }
+  useEffect(() => {
+    load('');
+  }, []);
+  return (
+    <>
+      <form
+        className="card flex flex-wrap items-end gap-3 p-4 text-sm"
+        onSubmit={(e) => {
+          e.preventDefault();
+          load(new URLSearchParams([...new FormData(e.target)].filter(([, v]) => v)));
+        }}
+      >
+        {['from', 'to'].map((k) => (
+          <label key={k} className="capitalize">
+            {k}
+            <input type="date" name={k} className="input" />
+          </label>
+        ))}
+        <select className="input max-w-xs" name="code">
+          <option value="">All plans</option>
+          {data.plans.map((p) => (
+            <option key={p.code} value={p.code}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <select className="input max-w-xs" name="agent">
+          <option value="">All agents</option>
+          {data.agents.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+        <button className={primary}>Filter</button>
+      </form>
+      <ErrorBox error={error} />
+      {stats && (
+        <>
+          <h2 className="font-bold">Subscriptions by package</h2>
+          <Report
+            items={stats.items.map((r) => ({
+              ...r,
+              revenue: format(r.revenue, r.currency),
+              mrr: format(r.mrr, r.currency),
+              arr: format(12 * r.mrr, r.currency),
+              conversion: ((100 * r.paid) / r.checkouts).toFixed(1) + '%',
+            }))}
+          />
+          <h2 className="font-bold">Agent purchases and usage</h2>
+          <Report items={stats.agents} />
+          <p className="text-xs">
+            Conversion is paid checkouts divided by all checkouts. Recurring estimates use active terms. Standalone
+            amounts are in minor units. Model costs are in micro USD.
+          </p>
+        </>
+      )}
+      {['providers', 'plugins', 'feedback'].map((k) => (
+        <section key={k}>
+          <h3 className="mb-2 font-bold capitalize">{k} · past 30 days</h3>
+          <Report items={data.metrics[k]} />
+        </section>
+      ))}
+    </>
+  );
+}
+function Plugin({ p, act, busy }) {
+  const [cost, set] = useState(p.cost);
+  return (
+    <article className="card flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+      <div>
+        <strong>
+          {p.name} · {p.enabled ? 'Enabled' : 'Disabled'}
+        </strong>
+        <p>{p.hint}</p>
+        <p>{p.configured ? 'Configured' : 'Server credentials needed'}</p>
+      </div>
+      <label>
+        Micro USD per action
+        <input className="input" type="number" min="0" value={cost} onChange={(e) => set(Number(e.target.value))} />
+      </label>
+      <button className={btn} disabled={busy} onClick={() => act('plugin', { ...p, cost })}>
+        Save cost
+      </button>
+      <button className={btn} disabled={busy} onClick={() => act('plugin', { ...p, enabled: !p.enabled, cost })}>
+        {p.enabled ? 'Disable' : 'Enable'}
+      </button>
+    </article>
+  );
+}
+export default function AdminStudio() {
+  const [params, nav] = useSearchParams(),
+    tab = params.get('view') || 'plans';
+  const [data, set] = useState(null),
+    [error, fail] = useState(''),
+    [busy, lock] = useState(false),
+    [key, choose] = useState('');
+  const toast = useToast();
+  async function load() {
+    try {
+      set(await api(endpoint));
+      fail('');
+    } catch (e) {
+      fail(e.message);
+    }
+  }
+  useEffect(() => {
+    load();
+  }, []);
+  async function act(path, body) {
+    lock(true);
+    try {
+      const r = await api(endpoint + '/' + path, { method: 'POST', body });
+      toast(r.status || 'Saved');
+      await load();
+      if (path === 'plan') choose(body.code);
+      if (path === 'model') choose(r.id);
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      lock(false);
+    }
+  }
+  if (!data) return error ? <ErrorBox error={error} onRetry={load} /> : <PageLoader />;
+  const props = { data, act, busy };
+  const plans = tab === 'credits' ? data.plans.filter((p) => p.kind !== 'mcp') : data.plans;
+  const pick = (list, initial) => (
+    <select aria-label="Choose record" className="input max-w-lg" value={key} onChange={(e) => choose(e.target.value)}>
+      <option value="">{initial}</option>
+      {list.map((x) => (
+        <option key={x.code || x.id} value={x.code || x.id}>
+          {x.name || x.label}
+          {x.archived ? ' · Archived' : x.enabled === false ? ' · Draft' : ''}
+        </option>
+      ))}
+    </select>
+  );
+  const model = data.models.find((m) => m.id === key) || {
+    provider: data.providers[0] || 'ollama',
+    label: '',
+    model: '',
+    input_cost: 0,
+    output_cost: 0,
+    priority: 10,
+    rpm: 30,
+    premium: false,
+    enabled: false,
+  };
+  const agent = data.agents.find((a) => a.id === key),
+    t = data.metrics.totals;
+  return (
+    <section className="min-w-0 space-y-4">
+      <AdminTitle title="Agent Plans & Subscriptions" subtitle="Manage access, model costs and service performance." />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[
+          ['Active accounts', t.customers],
+          ['Open questions', t.support],
+          ['Queued tasks', t.queue],
+          ['API alerts · 24 h', t.api_errors],
+        ].map(([label, n]) => (
+          <div key={label} className="card p-4">
+            <p className="text-2xl font-semibold">{n}</p>
+            <p className="text-xs">{label}</p>
+          </div>
+        ))}
+      </div>
+      <nav className="flex flex-wrap gap-2">
+        {Object.entries(tabs).map(([k, v]) => (
+          <button
+            key={k}
+            className={tab === k ? primary : btn}
+            onClick={() => {
+              choose('');
+              nav({ view: k });
+            }}
+          >
+            {v}
+          </button>
+        ))}
+        <Link to="/admin/ghost-ai?view=brain" className={btn}>
+          Agent Repository
+        </Link>
+        <Link to="/admin/ghost-ai" className={btn}>
+          Agent Pricing
+        </Link>
+      </nav>
+      <ErrorBox error={error} />
+      {['plans', 'credits'].includes(tab) && (
+        <>
+          {pick(plans, 'Create New Plan')}
+          <p className="text-sm">
+            Prices use minor units. 1900 USD cents means $19. Existing terms keep their original settings. Confirm your
+            payment account supports the chosen currency before enabling sales.
+          </p>
+          <Plan key={key + tab} initial={plans.find((p) => p.code === key) || blank} {...props} />
+        </>
+      )}
+      {tab === 'models' && (
+        <>
+          {pick(data.models, 'Add model')}
+          <Model key={key} initial={model} {...props} />
+          <label className="block">
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={data.policy.byok}
+              onChange={(e) => act('policy', { ...data.policy, byok: e.target.checked })}
+            />{' '}
+            Allow customer API keys
+          </label>
+        </>
+      )}
+      {['market', 'addons'].includes(tab) && (
+        <>
+          {pick(data.agents, 'Choose an agent')}
+          {agent && <Agent key={agent.id} initial={agent} {...props} />}
+        </>
+      )}
+      {tab === 'plugins' && (
+        <>
+          <p className="break-all text-sm">OAuth callback · {data.plugins[0]?.redirect}</p>
+          {data.plugins.map((p) => (
+            <Plugin key={p.provider} p={p} {...props} />
+          ))}
+        </>
+      )}
+      {tab === 'analytics' && <Analytics data={data} />}
+      {['subscriptions', 'assignments'].includes(tab) && (
+        <>
+          <Report items={data.metrics.packages} />
+          {data.customers.map((p) => (
+            <div className="card flex flex-wrap items-center justify-between gap-2 break-all p-4 text-sm" key={p.id}>
+              <div>
+                <strong>
+                  {p.email} · {p.name}
+                </strong>
+                <p>
+                  {p.balance} tokens · {p.requests} requests · {p.executions} executions · Ends{' '}
+                  {new Date(p.ends).toLocaleDateString()}
+                </p>
+                <p>{p.agents.join(', ')}</p>
+              </div>
+              {p.stopped_at ? (
+                'Stopped'
+              ) : (
+                <button
+                  className={btn}
+                  disabled={busy}
+                  onClick={() => confirm('End this term immediately?') && act('stop', { id: p.id })}
+                >
+                  Stop access
+                </button>
+              )}
+            </div>
+          ))}
+        </>
+      )}
+      {tab === 'payments' && (
+        <>
+          <p>
+            Expense estimates in micro USD · Models {t.models} · Plugins {t.plugins} · Hosting and storage {t.overhead}
+          </p>
+          {data.invoices.map((i) => (
+            <article
+              className="card flex flex-wrap items-center justify-between gap-2 break-all p-4 text-sm"
+              key={i.reference}
+            >
+              <div>
+                {i.name} · {format(i.amount, i.currency)} · {i.status} {i.refund_status}
+                <p>{i.reference}</p>
+              </div>
+              {i.status === 'paid' && !i.refund_status && (
+                <button
+                  className={btn}
+                  disabled={busy}
+                  onClick={() =>
+                    confirm('Request a full refund through Paystack?') && act('refund', { reference: i.reference })
+                  }
+                >
+                  Request refund
+                </button>
+              )}
+            </article>
+          ))}
+        </>
+      )}
+      {tab === 'ideas' && (
+        <>
+          <div className="card space-y-3 p-5">
+            <strong>Improvement Centre</strong>
+            <p className="text-sm">
+              Automatic reviews run every six hours. An optional hosted analyst receives aggregate metrics. Approval
+              records a decision only.
+            </p>
+            <select
+              aria-label="Analyst"
+              className="input"
+              value={data.policy.advisor || ''}
+              onChange={(e) => act('policy', { ...data.policy, advisor: e.target.value || null })}
+            >
+              <option value="">Rules only</option>
+              {data.models
+                .filter((m) => m.enabled)
+                .map((m) => (
+                  <option value={m.id} key={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+            </select>
+            <button className={primary} disabled={busy} onClick={() => act('analyze', {})}>
+              Analyze now
+            </button>
+          </div>
+          {!data.ideas.length && <p>No recommendations yet.</p>}
+          {data.ideas.map((i) => (
+            <article key={i.id} className="card space-y-2 break-words p-5 text-sm">
+              <strong>
+                {i.proposal.problem} · {i.status}
+              </strong>
+              {Object.entries(i.proposal)
+                .filter(([k]) => k !== 'problem')
+                .map(([k, v]) => (
+                  <p key={k}>
+                    <b className="capitalize">{k}</b> · {v}
+                  </p>
+                ))}
+              {i.status === 'pending' &&
+                ['approved', 'rejected'].map((status) => (
+                  <button
+                    key={status}
+                    className={btn}
+                    disabled={busy}
+                    onClick={() => act('review', { id: i.id, status })}
+                  >
+                    {status === 'approved' ? 'Approve' : 'Reject'}
+                  </button>
+                ))}
+            </article>
+          ))}
+          <Report items={data.feedback} />
+        </>
+      )}
+    </section>
+  );
+}

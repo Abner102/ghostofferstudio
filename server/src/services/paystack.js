@@ -37,10 +37,10 @@ export function newReference(tier) {
   return `GOP-${tier.toUpperCase()}-${Date.now().toString(36)}-${crypto.randomBytes(6).toString('hex')}`.toUpperCase();
 }
 
-export function initializeTransaction({ email, amountKobo, reference, callbackUrl, metadata, planCode }) {
+export function initializeTransaction({ email, currency='NGN',amountKobo, reference, callbackUrl, metadata, planCode }) {
   return paystackRequest('/transaction/initialize', {
     method: 'POST',
-    body: { email, amount: amountKobo, currency: 'NGN', reference, callback_url: callbackUrl, metadata, ...(planCode ? { plan: planCode } : {}) },
+    body: { email, amount: amountKobo, currency, reference, callback_url: callbackUrl, metadata, ...(planCode ? { plan: planCode } : {}) },
   });
 }
 
@@ -188,3 +188,4 @@ export async function fulfillPayment(reference, data, via) {
   }
   return outcome;
 }
+export function requestRefund(reference){return paystackRequest('/refund',{method:'POST',body:{transaction:reference}});}

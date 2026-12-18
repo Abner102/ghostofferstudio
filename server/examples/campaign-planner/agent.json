@@ -1,0 +1,13 @@
+{
+  "slug": "campaign-planner",
+  "name": "Campaign planner",
+  "description": "Prepare a two-week launch brief from your business profile, indexed offers and saved preferences. Start your request with “campaign” or “launch”.",
+  "capabilities": [
+    "Campaign planning",
+    "Launch checklist",
+    "Offer research"
+  ],
+  "execution_config": {
+    "language": "English"
+  }
+}

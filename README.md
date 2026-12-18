@@ -1,5 +1,7 @@
 # Ghost Offers Studio, powered by EasySalesExport
 
+See [Agent Studio operations](AGENT-STUDIO.md) for agent imports, the example campaign planner, model consent, MCP connections, retention and recovery.
+
 AI business empowerment and practical training platform: registration, onboarding videos, Paystack memberships (Free, VIP ₦10,000, VVIP ₦325,000), four-day programs, live sessions, recordings, resources, assignments, notifications, WhatsApp communities, a full website content manager and a Super Admin control centre.
 
 ```
@@ -97,7 +99,7 @@ Header: x-cron-secret: <your CRON_SECRET>
 
 ## Run it on your own computer
 
-You need Node.js 20 or newer.
+You need Node.js 22.13 or newer.
 
 ```
 cd server && npm install

@@ -94,6 +94,7 @@ export function Welcome() {
   return (
     <Shell step="intro">
       <div className="mb-8 text-center">
+        <div className="mb-4 flex flex-wrap justify-center gap-2"><Link to="/dashboard/agents" className="btn btn-outline btn-sm">Browse AI agents</Link><Link to="/dashboard/ai/plans" className="btn btn-outline btn-sm">Compare agent plans</Link></div>
         <h1 className="text-3xl font-bold text-slate-900 sm:text-4xl">{personalize(o.welcomeTitle, user)}, {user.fullName.split(' ')[0]}</h1>
         <p className="mt-2 text-slate-600">{o.welcomeSubtitle}</p>
       </div>

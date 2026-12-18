@@ -1,3 +1,4 @@
+import {passFor} from './studio-billing.js';
 import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { query, withTransaction } from '../db/pool.js';
@@ -51,13 +52,22 @@ async function ensurePlan(agentId, period) {
   });
 }
 
-export async function startAgentCheckout({ user, agentId, period }) {
+export async function startAgentCheckout({ user, agentId, period,oauth=false }) {
   const { rows } = await query('SELECT * FROM ai_agents WHERE id = $1 AND status = \'published\'', [agentId]);
   const agent = rows[0];
   if (!agent) throw notFound('Agent not found.');
+  const owned=await query('SELECT id FROM ai_agent_subscriptions WHERE user_id=$1 AND agent_id=$2 AND ai_access_basis(id) IS NOT NULL',[user.id,agentId]);
+  if(owned.rowCount) throw conflict('You already have access to this agent.');
+  if(['exclusive','hidden'].includes(agent.sales_mode))throw forbidden('This agent is not available separately.');
+  if(agent.sales_mode==='addon'){
+    if(!await passFor(user.id,'workspace'))throw forbidden('Activate a Workspace package before adding this agent.');
+    period='one_time';agent.billing_period='one_time';agent.price_minor=agent.addon_price;
+    if(!agent.price_minor)throw forbidden('No add-on price configured.');
+  }
+  if(agent.plan_only) throw forbidden('This agent requires an eligible membership.');
   if (!['monthly', 'yearly', 'one_time'].includes(period)) throw badRequest('Choose a valid billing period.');
   const amount = period === 'yearly' ? (agent.yearly_price_minor ?? (agent.billing_period === 'yearly' ? agent.price_minor : null)) : agent.price_minor;
-  if (period === 'monthly' && agent.billing_period === 'yearly') throw badRequest('Monthly billing is not available for this agent.');
+  if (period === 'monthly' && agent.billing_period !== 'monthly') throw badRequest('Monthly billing is not available for this agent.');
   if (period === 'yearly' && amount == null) throw badRequest('Yearly billing is not available for this agent.');
   if (period === 'one_time' && agent.billing_period !== 'one_time') throw badRequest('One-time billing is not available for this agent.');
   if (Number(amount) === 0) {
@@ -66,35 +76,31 @@ export async function startAgentCheckout({ user, agentId, period }) {
       `INSERT INTO ai_agent_subscriptions (user_id, agent_id, status, execution_status, billing_period, price_minor, currency, current_period_start)
        VALUES ($1, $2, 'active', 'needs_setup', $3, 0, $4, $5)
        ON CONFLICT (user_id, agent_id) DO UPDATE SET status = 'active', execution_status = 'needs_setup', billing_period = EXCLUDED.billing_period,
-         price_minor = 0, currency = EXCLUDED.currency, current_period_start = EXCLUDED.current_period_start, current_period_end = NULL,
-         cancel_at_period_end = FALSE, cancelled_at = NULL, updated_at = now() RETURNING *`, [user.id, agentId, period, agent.currency, now],
+         provider='paystack',plan_assignment=false,payment_id=NULL,price_minor = 0, currency = EXCLUDED.currency, current_period_start = EXCLUDED.current_period_start, current_period_end = NULL,
+         cancel_at_period_end = FALSE, cancelled_at = NULL, updated_at = now() WHERE ai_access_basis(ai_agent_subscriptions.id) IS NULL RETURNING id,status,agent_id`, [user.id, agentId, period, agent.currency, now],
     );
+    if(!sub.length)throw conflict('You already have access.');
     return { free: true, subscription: sub[0] };
   }
-  const { rows: existing } = await query(
-    `SELECT id FROM ai_agent_subscriptions WHERE user_id = $1 AND agent_id = $2 AND status IN ('active', 'trialing')
-       AND (current_period_end IS NULL OR current_period_end > now())`, [user.id, agentId],
-  );
-  if (existing.length) throw conflict('You already have an active subscription to this agent.');
   if (agent.currency !== 'NGN' && !config.paystack.secretKey) throw forbidden('Online payments are not configured.');
   const ref = `GOSA-${crypto.randomUUID()}`;
   const plan = period === 'one_time' ? null : await ensurePlan(agentId, period);
   const billingKind = period === 'one_time' ? 'one_time' : 'initial';
   const { rows: created } = await query(
     `INSERT INTO ai_agent_subscriptions (user_id, agent_id, status, billing_period, price_minor, currency, provider)
-     VALUES ($1, $2, 'pending', $3, $4, $5, 'paystack') ON CONFLICT (user_id, agent_id) DO UPDATE SET status = 'pending',
+     VALUES ($1, $2, 'pending', $3, $4, $5, 'paystack') ON CONFLICT (user_id, agent_id) DO UPDATE SET status = 'pending',provider='paystack',plan_assignment=false,payment_id=NULL,provider_subscription_code=NULL,provider_cancel_token=NULL,
        execution_status = 'needs_setup', billing_period = EXCLUDED.billing_period, price_minor = EXCLUDED.price_minor, currency = EXCLUDED.currency,
        current_period_start = NULL, current_period_end = NULL, cancel_at_period_end = FALSE, cancelled_at = NULL, updated_at = now()
-     WHERE ai_agent_subscriptions.status NOT IN ('active', 'trialing') RETURNING id`, [user.id, agentId, period, Number(amount), agent.currency],
+     WHERE ai_access_basis(ai_agent_subscriptions.id) IS NULL RETURNING id`, [user.id, agentId, period, Number(amount), agent.currency],
   );
   if (!created.length) throw conflict('You already have an active subscription to this agent.');
   await query(
-    `INSERT INTO agent_billing_records (user_id, agent_id, subscription_id, reference, billing_kind, amount_minor, currency)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`, [user.id, agentId, created[0].id, ref, billingKind, Number(amount), agent.currency],
+    `INSERT INTO agent_billing_records (user_id, agent_id, subscription_id, reference, billing_kind, amount_minor, currency,checkout_period,is_addon)
+     VALUES ($1, $2, $3, $4, $5, $6, $7,$8,$9)`, [user.id, agentId, created[0].id, ref, billingKind, Number(amount), agent.currency,period,agent.sales_mode==='addon'],
   );
   const transaction = await initializeTransaction({
-    email: user.email, amountKobo: Number(amount), reference: ref,
-    callbackUrl: `${config.frontendUrl}/dashboard/agents?reference=${encodeURIComponent(ref)}`,
+    email: user.email, currency:agent.currency,amountKobo: Number(amount), reference: ref,
+    callbackUrl: `${config.frontendUrl}${oauth?'/oauth/authorize':'/dashboard/agents'}?reference=${encodeURIComponent(ref)}`,
     planCode: plan?.code,
     metadata: { purpose: 'ghost_ai_agent', user_id: user.id, agent_id: agentId, billing_period: period },
   });
@@ -106,7 +112,7 @@ export async function fulfillAgentBilling(reference, data, via) {
     const { rows } = await client.query('SELECT * FROM agent_billing_records WHERE reference = $1 FOR UPDATE', [reference]);
     const billing = rows[0];
     if (!billing) throw notFound('Agent payment reference not found.');
-    if (billing.status === 'paid' || billing.status === 'review') return { billing, alreadyProcessed: true };
+    if (['paid','review','refunded'].includes(billing.status)) return { billing, alreadyProcessed: true };
     let reason = null;
     if (data?.status !== 'success') {
       const { rows: failed } = await client.query(`UPDATE agent_billing_records SET status = 'failed', gateway_response = $2, raw = $3::jsonb, updated_at = now() WHERE id = $1 RETURNING *`, [billing.id, data?.gateway_response || 'Payment was not successful.', JSON.stringify(data || {})]);
@@ -116,6 +122,11 @@ export async function fulfillAgentBilling(reference, data, via) {
     if (data.reference !== reference) reason = 'Payment reference does not match.';
     else if (Number(data.amount) !== Number(billing.amount_minor)) reason = 'Paid amount does not match the agent price.';
     else if (String(data.currency || '') !== billing.currency) reason = 'Payment currency does not match the agent price.';
+    const {rows:[current]}=await client.query('SELECT * FROM ai_agent_subscriptions WHERE id=$1 AND user_id=$2 AND agent_id=$3 FOR UPDATE',[billing.subscription_id,billing.user_id,billing.agent_id]);
+    if(!current || current.provider!=='paystack' || current.currency!==billing.currency || current.price_minor!==billing.amount_minor ||
+       (billing.checkout_period && billing.checkout_period!==current.billing_period) ||
+       (billing.billing_kind!=='renewal' && current.status!=='pending') ||
+       (billing.billing_kind==='renewal' && !['active','past_due','trialing'].includes(current.status))) reason='This transaction no longer matches the subscription.';
     const status = reason ? 'review' : 'paid';
     const { rows: paid } = await client.query(
       `UPDATE agent_billing_records SET status = $2, provider_reference = $3, verified_via = $4, gateway_response = $5, raw = $6::jsonb,
@@ -130,10 +141,10 @@ export async function fulfillAgentBilling(reference, data, via) {
       const providerCode = data.subscription_code || data.subscription?.subscription_code || existing[0]?.provider_subscription_code || null;
       const cancelToken = data.subscription?.email_token || data.email_token || null;
       await client.query(
-        `UPDATE ai_agent_subscriptions SET status = 'active', current_period_start = $2, current_period_end = $3,
+        `UPDATE ai_agent_subscriptions SET status = 'active',payment_id=$8, current_period_start = $2, current_period_end = $3,
           provider_customer_code = COALESCE($4, provider_customer_code), provider_subscription_code = COALESCE($5, provider_subscription_code),
           provider_cancel_token = COALESCE($6, provider_cancel_token), execution_status = $7, updated_at = now() WHERE id = $1`,
-        [billing.subscription_id, now, nextPay, data.customer?.customer_code || null, providerCode, encrypt(cancelToken), billing.billing_kind === 'renewal' ? existing[0]?.execution_status : 'needs_setup'],
+        [billing.subscription_id, now, nextPay, data.customer?.customer_code || null, providerCode, encrypt(cancelToken), billing.billing_kind === 'renewal' ? existing[0]?.execution_status : 'needs_setup',billing.id],
       );
     }
     return { billing: paid[0], paid: !reason, review: reason };
@@ -145,7 +156,7 @@ export async function fulfillAgentBilling(reference, data, via) {
 export async function verifyAgentBilling(userId, reference) {
   const { rows } = await query('SELECT * FROM agent_billing_records WHERE reference = $1 AND user_id = $2', [reference, userId]);
   if (!rows.length) throw notFound('Agent payment not found.');
-  if (rows[0].status !== 'paid' && rows[0].status !== 'review') {
+  if (!['paid','review','refunded'].includes(rows[0].status)) {
     const verified = await verifyTransaction(reference);
     return fulfillAgentBilling(reference, verified, 'callback');
   }
@@ -164,7 +175,7 @@ export async function handleAgentSubscriptionWebhook(event, data) {
             AND (s.provider_subscription_code IS NULL OR s.provider_subscription_code=$1)
           ORDER BY (s.status='pending') DESC,s.created_at DESC LIMIT 1)
          UPDATE ai_agent_subscriptions s SET provider_subscription_code=$1,provider_cancel_token=COALESCE($2,provider_cancel_token),
-           provider_customer_code=COALESCE($3,provider_customer_code),status='active',updated_at=now() FROM candidate c WHERE s.id=c.id`,
+           provider_customer_code=COALESCE($3,provider_customer_code),updated_at=now() FROM candidate c WHERE s.id=c.id`,
         [code, encrypt(data.email_token || data.subscription?.email_token), data.customer?.customer_code || null, customerEmail, planCode],
       );
     }
@@ -173,8 +184,7 @@ export async function handleAgentSubscriptionWebhook(event, data) {
   if (!code) return;
   if (event === 'invoice.payment_failed') {
     await query(`UPDATE ai_agent_subscriptions SET status = 'past_due', updated_at = now() WHERE provider_subscription_code = $1`, [code]);
-  } else if (event === 'invoice.update' && ['success', 'paid'].includes(String(data.status).toLowerCase())) {
-    await query(`UPDATE ai_agent_subscriptions SET status = 'active', current_period_start = now(), current_period_end = COALESCE($2, current_period_end), updated_at = now() WHERE provider_subscription_code = $1`, [code, data.next_payment_date || null]);
+  // Only a verified charge may renew paid access.
   } else if (event === 'subscription.not_renew') {
     await query(`UPDATE ai_agent_subscriptions SET cancel_at_period_end = TRUE, provider_cancel_token = COALESCE($2, provider_cancel_token), updated_at = now() WHERE provider_subscription_code = $1`, [code, encrypt(data.email_token || null)]);
   } else if (event === 'subscription.disable') {
@@ -188,6 +198,7 @@ export async function cancelAgentSubscription(userId, subscriptionId) {
   const { rows } = await query('SELECT * FROM ai_agent_subscriptions WHERE id = $1 AND user_id = $2', [subscriptionId, userId]);
   const sub = rows[0];
   if (!sub) throw notFound('Subscription not found.');
+  if(sub.plan_assignment)throw badRequest('Included agents can be paused in agent settings.');
   if (!['active', 'trialing', 'past_due'].includes(sub.status)) throw conflict('This subscription is not active.');
   if (sub.provider_subscription_code && !sub.provider_cancel_token) {
     const manage = await subscriptionManagementLink(sub.provider_subscription_code);
@@ -205,7 +216,7 @@ export async function cancelAgentSubscription(userId, subscriptionId) {
 
 export async function customerSubscriptions(userId) {
   const { rows } = await query(
-    `SELECT s.id, s.agent_id, a.slug, a.name, a.description, a.icon, a.cover_url, s.status, s.execution_status,
+    `SELECT s.id, s.agent_id, a.slug, a.name, a.description, a.icon, a.cover_url,a.capabilities, a.included_tier,a.plan_only, ai_access_basis(s.id) AS access_basis,s.plan_assignment, s.status, s.execution_status,
             s.billing_period, s.price_minor, s.currency, s.current_period_start, s.current_period_end, s.cancel_at_period_end, s.created_at
        FROM ai_agent_subscriptions s JOIN ai_agents a ON a.id = s.agent_id WHERE s.user_id = $1 ORDER BY s.created_at DESC`, [userId],
   );

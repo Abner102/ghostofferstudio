@@ -1,12 +1,19 @@
+import {audit} from '../services/audit.js';
 import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
 import { forbidden, unauthorized } from '../utils/http.js';
 
-export function signToken(user) {
-  return jwt.sign({ sub: user.id, v: user.token_version }, config.jwtSecret, {
-    expiresIn: config.jwtExpiresIn,
+export function signToken(user,sid) {
+  return jwt.sign({ sub: user.id, v: user.token_version,sid }, config.jwtSecret, {
+    expiresIn: user.role==="main_admin"?"8h":config.jwtExpiresIn,
   });
+}
+
+export async function issueSession(user,req) {
+  const {rows:[session]}=await query(`INSERT INTO web_sessions(user_id,token_version,device,expires_at)
+    VALUES($1,$2,$3,to_timestamp($4)) RETURNING id`,[user.id,user.token_version,String(req.headers['user-agent']||'Unknown device').slice(0,240),jwt.decode(signToken(user)).exp]);
+  return signToken(user,session.id);
 }
 
 const USER_SQL = `
@@ -37,6 +44,12 @@ async function resolveUser(req) {
   if (!user || !user.is_active || user.token_version !== payload.v) {
     throw unauthorized('Your session is no longer valid. Please log in again.');
   }
+  if(payload.sid){
+    const {rows:[session]}=await query('SELECT last_seen_at FROM web_sessions WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL AND expires_at>now()',[payload.sid,user.id]);
+    if(!session)throw unauthorized('This session has been revoked.');
+    if(Date.now()-session.last_seen_at.getTime()>60000)await query('UPDATE web_sessions SET last_seen_at=now() WHERE id=$1',[payload.sid]);
+    req.sessionId=payload.sid;
+  }
   return user;
 }
 
@@ -63,6 +76,7 @@ export const optionalAuth = (req, _res, next) => {
 };
 
 export const requireSuperAdmin = (req, _res, next) => {
+  if(req.user?.role==='main_admin')void audit(req,'ops.denied','admin',null,{outcome:'failure',method:req.method,path:req.path.slice(0,180),session:req.sessionId});
   if (req.user?.role !== 'super_admin') return next(forbidden('Super Admin access only.'));
   next();
 };

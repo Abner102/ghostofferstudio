@@ -1,0 +1,11 @@
+{
+  "match": [
+    "campaign",
+    "launch"
+  ],
+  "steps": [
+    "search_business_knowledge",
+    "read_memory"
+  ],
+  "template": "Two-week campaign for {{business.company}}\n\nObjective\n{{task}}\n\nAudience and voice\n{{business.audience}}\n{{business.brand}}\n\nDays 1–3 · Prepare\nSelect one of these offers and confirm the price before scheduling.\n{{business.products}}\n{{business.pricing}}\n\nRelevant excerpts from your library\n{{knowledge}}\n\nDays 4–7 · Introduce the offer\nPublish a short demonstration showing one customer problem and how the offer solves it. Link to the product page and track visits.\n\nDays 8–11 · Answer objections\nTurn a question from the FAQ into a short post and link to the answer.\n{{business.faq}}\n\nDays 12–14 · Follow up\nSend an opt-in reminder using the approved offer. Compare completed purchases with product page visits. Keep the best-performing message for the next test.\n\nReview before publishing\n{{business.policies}}\n{{memory}}"
+}

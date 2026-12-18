@@ -1,3 +1,6 @@
+import {operations} from './routes/main-admin.js';
+import { scopes as mcpScopes } from './services/brain-tools.js';
+import { requireAuth,requireSuperAdmin } from './middleware/auth.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -59,6 +62,17 @@ export function createApp() {
     }
   });
 
+  app.use(['/mcp','/api/mcp','/api/oauth'],rateLimit({windowMs:60000,limit:120}), (req,res,next)=>{
+    if (req.headers.origin && !config.corsOrigins.includes(req.headers.origin)) return res.sendStatus(403);
+    res.set('Cache-Control','no-store');
+    next();
+  });
+  const uploadBody=express.json({limit:'8mb',inflate:false});
+  const uploadLimit=rateLimit({windowMs:60000,limit:20});
+  app.post('/api/admin/ghost-ai/brain/import',uploadLimit,requireAuth,requireSuperAdmin,uploadBody);
+  app.post('/api/admin/ghost-ai/brain/versions/:id/edit',uploadLimit,requireAuth,requireSuperAdmin,uploadBody);
+  app.post('/api/member/brain/tools/upload_business_document',uploadLimit,requireAuth,uploadBody);
+  app.post(['/mcp','/api/mcp/openai','/api/mcp/claude','/api/mcp/client'],uploadBody);
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '10kb' }));
   app.use('/api', rateLimit({
@@ -95,7 +109,7 @@ export function createApp() {
   app.use('/api/oauth', oauthMcpRoutes);
   app.use('/api/mcp', oauthMcpRoutes);
   app.use('/mcp', oauthMcpRoutes);
-  app.get(['/mcp', '/api/mcp', '/api/mcp/openai', '/api/mcp/claude'], (_req, res) => res.set('Allow', 'POST').status(405).end());
+  app.get(['/mcp', '/api/mcp', '/api/mcp/openai', '/api/mcp/claude','/api/mcp/client'], (_req, res) => res.set('Allow', 'POST').status(405).end());
   app.get('/.well-known/oauth-authorization-server', (_req, res) => res.json({
     issuer: config.mcp.issuerUrl.replace(/\/$/, ''),
     authorization_endpoint: `${config.mcp.issuerUrl.replace(/\/$/, '')}/api/oauth/authorize`,
@@ -103,9 +117,8 @@ export function createApp() {
     registration_endpoint: `${config.mcp.issuerUrl.replace(/\/$/, '')}/api/oauth/register`,
     authorization_response_iss_parameter_supported: true,
     response_types_supported: ['code'], response_modes_supported: ['query'], grant_types_supported: ['authorization_code', 'refresh_token'],
-    code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], scopes_supported: ['agents:read', 'agents:run', 'agents:configure', 'subscriptions:read'], client_id_metadata_document_supported: true,
+    code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], scopes_supported: mcpScopes, client_id_metadata_document_supported: true,
   }));
-  const mcpScopes = ['agents:read', 'agents:run', 'agents:configure', 'subscriptions:read'];
   const resourceMetadata = (resource) => ({
     resource,
     authorization_servers: [config.mcp.issuerUrl.replace(/\/$/, '')], bearer_methods_supported: ['header'], scopes_supported: mcpScopes,
@@ -114,11 +127,13 @@ export function createApp() {
   // plus metadata URLs retained for integrations using the earlier /api/mcp/* routes.
   app.get('/.well-known/oauth-protected-resource/mcp', (_req, res) => res.json(resourceMetadata(`${config.mcp.issuerUrl.replace(/\/$/, '')}/mcp`)));
   app.get('/.well-known/oauth-protected-resource/api/mcp/openai', (_req, res) => res.json(resourceMetadata(`${config.mcp.issuerUrl.replace(/\/$/, '')}/api/mcp/openai`)));
+  app.get('/.well-known/oauth-protected-resource/api/mcp/client',(_req,res)=>res.json(resourceMetadata(config.mcp.issuerUrl+'/api/mcp/client')));
   app.get('/.well-known/oauth-protected-resource/api/mcp/claude', (_req, res) => res.json(resourceMetadata(`${config.mcp.issuerUrl.replace(/\/$/, '')}/api/mcp/claude`)));
   app.use('/api/public', publicRoutes);
   app.use('/api/onboarding', onboardingRoutes);
   app.use('/api/member', memberRoutes);
   app.use('/api/payments', paymentRoutes);
+  app.use('/api/operations',operations);
   app.use('/api/admin', adminRoutes);
   app.use('/api/push', pushRoutes);
 

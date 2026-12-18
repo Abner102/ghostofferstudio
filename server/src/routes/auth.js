@@ -1,9 +1,10 @@
+import {secondFactor,acceptInvite} from '../services/main-admin.js';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { query, withTransaction } from '../db/pool.js';
-import { loadUser, publicUser, requireAuth, signToken } from '../middleware/auth.js';
+import { loadUser, publicUser, requireAuth, issueSession } from '../middleware/auth.js';
 import { ah, badRequest, conflict, forbidden, parse, unauthorized } from '../utils/http.js';
 import { email, fullName, password, whatsapp } from '../utils/validators.js';
 import { featuredProgram, isFeatureEnabled } from '../services/settings.js';
@@ -64,22 +65,34 @@ router.post('/register', authLimiter, ah(async (req, res) => {
     scheduledFor: new Date(Date.now() + 2 * 60_000), triggerKey: `registration-push:${userId}`,
   }).catch((err) => console.error('[register] welcome push failed', err.message));
 
-  res.status(201).json({ token: signToken(user), user: publicUser(user) });
+  res.status(201).json({ token: await issueSession(user,req), user: publicUser(user) });
 }));
 
-const loginSchema = z.object({ email, password: z.string().min(1, 'Enter your password').max(128) });
+router.post('/admin-invitation',authLimiter,ah(async(req,res)=>{
+  const {token,secret}=parse(z.object({token:z.string().regex(/^[a-f0-9]{64}$/),secret:password.refine(s=>s.length>=12&&Buffer.byteLength(s)<=72,'Use at least 12 characters and at most 72 bytes.')}),req.body);
+  await acceptInvite(req,token,secret);
+  res.json({ok:true});
+}));
+const loginSchema = z.object({ email, code:z.string().regex(/^\d{8}$/).optional(), password: z.string().min(1, 'Enter your password').max(128) });
 
 router.post('/login', authLimiter, ah(async (req, res) => {
   const data = parse(loginSchema, req.body);
-  const { rows } = await query('SELECT id, password_hash, is_active FROM users WHERE lower(email) = $1', [data.email]);
+  const { rows } = await query('SELECT id, password_hash, is_active,role,email,token_version FROM users WHERE lower(email) = $1', [data.email]);
   const found = rows[0];
   // Compare against a dummy hash when the user does not exist, so timing does not reveal accounts.
   const ok = await bcrypt.compare(data.password, found?.password_hash || DUMMY_HASH);
+  if(found?.role==='main_admin'&&!ok){
+    req.user=found;await audit(req,'team.login','main_admin',found.id,{outcome:'failure'});
+  }
   if (!found || !ok) throw unauthorized('Email or password is incorrect.');
   if (!found.is_active) throw forbidden('This account has been deactivated. Please contact support.');
+  if(found.role==='main_admin'&&!await secondFactor(req,found,data.code))return res.json({mfa:true});
   await query('UPDATE users SET last_login_at = now() WHERE id = $1', [found.id]);
   const user = await loadUser(found.id);
-  res.json({ token: signToken(user), user: publicUser(user) });
+  if(!user?.is_active||user.token_version!==found.token_version||user.role!==found.role)throw unauthorized('Please sign in again.');
+  req.user=user;
+  await audit(req,'user.login','user',user.id);
+  res.json({ token: await issueSession(user,req), user: publicUser(user) });
 }));
 
 router.get('/me', requireAuth, (req, res) => {
@@ -113,13 +126,15 @@ router.post('/change-password', requireAuth, authLimiter, ah(async (req, res) =>
   if (!(await bcrypt.compare(data.currentPassword, rows[0].password_hash))) {
     throw badRequest('Your current password is incorrect.', { currentPassword: 'Incorrect password' });
   }
+  if(req.user.role==='main_admin'&&(data.newPassword.length<12||Buffer.byteLength(data.newPassword)>72))throw badRequest('Use at least 12 characters and at most 72 bytes.');
   const hash = await bcrypt.hash(data.newPassword, 12);
   // Bumping token_version signs out every other device. A new push ID stops private pushes to those devices.
-  await query(
+  const changed=await query(
     `UPDATE users SET password_hash = $2, token_version = token_version + 1, push_external_id = gen_random_uuid(),
-            updated_at = now() WHERE id = $1`,
-    [req.user.id, hash],
+            updated_at = now() WHERE id = $1 AND token_version=$3 AND is_active RETURNING token_version`,
+    [req.user.id, hash,req.user.token_version],
   );
+  if(!changed.rowCount)throw unauthorized('Please sign in again.');
   await audit(req, 'user.password_changed', 'user', req.user.id);
   await createNotification({
     title: 'Your password was changed',
@@ -128,7 +143,21 @@ router.post('/change-password', requireAuth, authLimiter, ah(async (req, res) =>
     sendEmail: false, sendPush: true,
   }).catch((err) => console.error('[auth] password-change notice failed', err.message));
   const user = await loadUser(req.user.id);
-  res.json({ token: signToken(user), user: publicUser(user) });
+  if(!user?.is_active||user.token_version!==changed.rows[0].token_version)throw unauthorized('Please sign in again.');
+  res.json({ token: await issueSession(user,req), user: publicUser(user) });
 }));
 
+router.get('/security',requireAuth,ah(async(req,res)=>{
+  const {rows:sessions}=await query(`SELECT id,device,created_at,last_seen_at,expires_at,id=$3 AS current FROM web_sessions
+    WHERE user_id=$1 AND token_version=$2 AND revoked_at IS NULL AND expires_at>now() ORDER BY last_seen_at DESC`,[req.user.id,req.user.token_version,req.sessionId]);
+  const {rows:history}=await query(`SELECT action,created_at FROM audit_logs WHERE actor_id=$1 AND action IN
+    ('user.registered','user.login','user.password_changed','user.session_revoked','oauth.connected','oauth.revoked','brain.updated','brain.model') ORDER BY created_at DESC LIMIT 40`,[req.user.id]);
+  res.set('Cache-Control','no-store').json({sessions,history});
+}));
+router.delete('/sessions/:id',requireAuth,ah(async(req,res)=>{
+  const id=req.params.id==='current'?req.sessionId:parse(z.string().uuid(),req.params.id);
+  const {rowCount}=await query('UPDATE web_sessions SET revoked_at=now() WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL',[id,req.user.id]);
+  if(rowCount)await audit(req,'user.session_revoked','session',id);
+  res.json({ok:true});
+}));
 export default router;

@@ -6,14 +6,15 @@
   "description": "Ghost Offers Studio API (powered by EasySalesExport)",
   "main": "src/index.js",
   "engines": {
-    "node": ">=18.18"
+    "node": ">=22.13"
   },
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "migrate": "node src/db/migrate.js",
     "create-admin": "node src/db/create-admin.js",
-    "test": "node test/run-integration.js",
+    "test": "node test/run-integration.js && npm run test:brain",
+    "test:brain": "node test/brain-documents.js && node test/brain.js",
     "local-db": "node scripts/local-db.js",
     "email:test": "node scripts/email-test.js"
   },
@@ -27,12 +28,19 @@
     "express-rate-limit": "^7.4.1",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
+    "pdfjs-dist": "^5.4.624",
     "pg": "^8.13.1",
     "sanitize-html": "^2.18.2",
-    "zod": "^3.24.1"
+    "saxes": "^6.0.0",
+    "yauzl": "^3.4.0",
+    "zod": "^3.24.1",
+    "zod-to-json-schema": "^3.25.2"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
-    "@electric-sql/pglite-socket": "^0.3.3"
+    "@electric-sql/pglite-socket": "^0.3.3",
+    "fflate": "^0.8.2",
+    "playwright-core": "^1.66.0",
+    "prettier": "^3.10.3"
   }
 }

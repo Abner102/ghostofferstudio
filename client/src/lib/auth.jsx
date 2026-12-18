@@ -66,8 +66,9 @@ export function AuthProvider({ children }) {
     loading,
     refresh,
     setUser,
-    async login(email, password) {
-      const r = await api('/auth/login', { method: 'POST', body: { email, password } });
+    async login(email, password,code) {
+      const r = await api('/auth/login', { method: 'POST', body: { email, password,code } });
+      if(r.mfa)return r;
       setToken(r.token);
       setUser(r.user);
       return r.user;
@@ -83,6 +84,7 @@ export function AuthProvider({ children }) {
       setUser(u);
     },
     logout() {
+      api("/auth/sessions/current",{method:"DELETE"}).catch(()=>{});
       unlinkPushUser(); // this device stops receiving this person's private notifications
       setToken(null);
       setUser(null);
@@ -98,6 +100,7 @@ export const useAuth = () => useContext(AuthContext);
 export function homePathFor(user) {
   if (!user) return '/login';
   if (user.role === 'super_admin') return '/admin';
+  if(user.role==='main_admin')return '/operations';
   switch (user.onboardingStep) {
     case 'intro': return '/welcome';
     case 'membership': return '/membership';

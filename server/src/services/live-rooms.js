@@ -30,7 +30,7 @@ export async function allRooms() {
   return rows;
 }
 
-function mayEnter(key, ctx, isAdmin) {
+export function mayEnter(key, ctx, isAdmin) {
   if (isAdmin) return true;
   if (key === 'everyone') return ctx.can('free', sessionPermission('free'));
   if (key === 'free') return ctx.tier === 'free' && ctx.can('free', sessionPermission('free'));
