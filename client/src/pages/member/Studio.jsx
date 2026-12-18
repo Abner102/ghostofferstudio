@@ -648,27 +648,18 @@ export default function Studio({ section }) {
     roster.find((a) => a.id === params.get('agent')) ||
     roster.find((a) => /personal assistant/i.test(a.name)) ||
     roster[0];
-  const agent = data.agents.find((a) => a.agent_id === selected?.id) || data.agents[0];
+  if (section === 'workspace')
+    return (
+      <WorkspaceChat
+        key={selected?.id || 'empty'}
+        agent={selected}
+        chooseAgent={(id) => setParams({ agent: id })}
+        {...{ data, load }}
+      />
+    );
   return (
     <div className="space-y-5 text-sm">
-      {section === 'workspace' ? (
-        <>
-          <WorkspaceChat
-            key={selected?.id || 'empty'}
-            agent={selected}
-            chooseAgent={(id) => setParams({ agent: id })}
-            {...{ data, load }}
-          />
-          <details className="card space-y-4 p-4">
-            <summary className="cursor-pointer font-semibold">Workforce, plans and team history</summary>
-            <Summary data={data} />
-            <Workforce {...{ data, act, busy, load }} />
-          </details>
-          {agent && <Workspace key={agent.agent_id} {...{ agent, data, busy, act }} />}
-        </>
-      ) : (
-        <Summary data={data} />
-      )}
+      <Summary data={data} />
       {section === 'plugins' && <Plugins {...{ data, act, busy }} />}
       {section === 'plans' && <Plans {...{ data, busy, act, verify }} />}
       <details className="card p-4">

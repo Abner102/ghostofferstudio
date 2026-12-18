@@ -431,7 +431,7 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
   const atHome = !id;
   return (
     <div className="gc-wrap">
-      <section className="gc" aria-label="AI chat workspace">
+      <section className="gc gc-full" aria-label="AI chat workspace">
         <header className="gc-head gc-row">
           <Button
             icon={History}

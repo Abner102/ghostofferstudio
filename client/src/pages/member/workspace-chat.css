@@ -15,6 +15,14 @@
   box-shadow: 0 5px 20px #19302b08;
   overflow-wrap: anywhere;
 }
+.gc-full {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 104px);
+  min-height: 540px;
+  border-radius: 16px;
+  box-shadow: 0 8px 30px #19302b0a;
+}
 .gc *,
 .gc-modal * {
   min-width: 0;
@@ -85,6 +93,11 @@
 .gc-grid {
   display: flex;
   height: clamp(530px, 78dvh, 980px);
+}
+.gc-full .gc-grid {
+  flex: 1;
+  min-height: 0;
+  height: auto;
 }
 .gc-main {
   display: flex;
@@ -462,5 +475,25 @@
   }
   .gc-grid aside input {
     font-size: 16px;
+  }
+}
+@media (max-width: 720px) {
+  .gc-full {
+    height: calc(100dvh - 126px);
+    min-height: 500px;
+  }
+  .gc-full .gc-grid {
+    flex-direction: column;
+    height: auto;
+  }
+  .gc-full .gc-main {
+    height: auto;
+    min-height: 0;
+    flex: 1;
+  }
+  .gc-full .gc-grid aside,
+  .gc-full .gc-grid .gc-intel {
+    flex: none;
+    max-height: 155px;
   }
 }

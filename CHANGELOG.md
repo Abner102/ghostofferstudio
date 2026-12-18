@@ -26,6 +26,7 @@
 
 ## Customer Workspace chat
 
+- Open the Workspace directly into an expanded, responsive chat view without the command-centre header or unrelated plan/workforce panels below it.
 - Added authenticated chat streams, conversation search and lifecycle controls, Markdown, browser dictation and document selection.
 - Connected the active roster and existing orchestration worker to a shared chat with customer-approved collaboration, progress and per-agent results.
 - Added scoped integration reads, editable Business Brain memories, scheduled briefings and single-use approval of email drafts.

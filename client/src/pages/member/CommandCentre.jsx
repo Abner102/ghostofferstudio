@@ -695,6 +695,11 @@ function Usage({ data }) {
 
 export default function CommandCentre() {
   const { section } = useParams();
+  if (section === 'workspace') return <Studio section="workspace" key={section} />;
+  return <CommandSection section={section} />;
+}
+
+function CommandSection({ section }) {
   const resource = useRecords('/member/command', 15000),
     data = resource.data;
   if (!data) return <Waiting resource={resource} />;

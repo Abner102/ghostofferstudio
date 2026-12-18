@@ -194,7 +194,13 @@ export default function MemberLayout() {
             )}
           </NavLink>
         </header>
-        <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
+        <main
+          className={
+            location.pathname === '/dashboard/ai/workspace'
+              ? 'w-full px-3 py-3 sm:px-4 lg:py-4'
+              : 'mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:py-8'
+          }
+        >
           <Suspense fallback={<PageLoader />}>
             <div key={location.pathname} className="animate-page">
               <Outlet />

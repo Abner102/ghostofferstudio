@@ -4,6 +4,8 @@
 
 The [chat implementation and verification guide](WORKSPACE-CHAT.md) covers the customer interface, worker, conversation storage, approvals and deployment checks. Local testing uses provider and delivery fixtures. Production readiness requires separate live checks of the three model connections, worker, scheduler and email delivery.
 
+The AI Workspace opens directly into a full-height, responsive conversation view. Conversation history and search, assistant selection, chat actions and the Intelligence panel stay in the chat; plan, workforce and integration management are available from their dedicated navigation pages.
+
 Super Admins can open a role-based Workspace from the admin navigation without a paid Workspace pass or customer token balance. Published agents are granted to the Super Admin account using isolated admin access records; model calls remain subject to configured gateway capacity and are usage-metered. Customer entitlements are unchanged.
 
 ## Super Admin Agent Setup Centre
