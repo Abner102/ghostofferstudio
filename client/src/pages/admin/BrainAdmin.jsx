@@ -87,9 +87,9 @@ export default function BrainAdmin({ agents, refresh, folderFiles = null, onFold
   return (
     <div className="mt-5 grid min-w-0 gap-5">
       <section className="card space-y-3 p-5">
-        <h2 className="text-lg font-bold">Upload New Agent</h2>
+        <h2 className="text-lg font-bold">Create and Publish an Agent</h2>
         <p className="max-w-3xl text-sm text-slate-600">
-          Select an agent setup folder or ZIP. Ghost Intelligence reads supported documents and prepares a structured blueprint. Uploaded scripts are treated as untrusted text and are never run. Up to 200 files and 4.9 MiB per upload.
+          Follow four steps: choose a folder or ZIP, analyse it, approve the draft, then test and publish. Uploaded scripts are never run. Up to 200 files and 4.9 MiB per upload.
         </p>
         <div className="flex flex-wrap gap-2">
           <label className={`${button} btn-green`}>
@@ -163,23 +163,25 @@ function SetupReport({ analysis: a, files, busy, imported, preview, integrationC
   ];
   return <div className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 text-sm">
     <h3 className="text-lg font-bold">Agent Setup Testing Centre</h3>
+    <div className="grid gap-2 sm:grid-cols-3" aria-label="Agent publishing steps">
+      <div className="rounded-lg bg-white p-3"><strong>1. Review</strong><p className="text-xs text-slate-600">Check the agent details below.</p></div>
+      <div className={`rounded-lg p-3 ${imported ? 'bg-white' : 'bg-emerald-100'}`}><strong>2. Approve draft</strong><p className="text-xs text-slate-600">{imported ? 'Private draft saved.' : 'Save a private draft to continue.'}</p></div>
+      <div className={`rounded-lg p-3 ${preview ? 'bg-emerald-100' : 'bg-white'}`}><strong>3. Test, then publish</strong><p className="text-xs text-slate-600">{preview ? 'Test complete. Ready to publish.' : 'Run one sample test to enable publishing.'}</p></div>
+    </div>
     <p><strong>{a.name || 'Unnamed agent'}</strong> · {a.description || 'No description detected.'}</p>
     {!imported && <label className="block font-medium">Marketplace slug<input className="input mt-1" value={slug} maxLength={100} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" onChange={(e) => setSlug(e.target.value)} /><span className="text-xs text-slate-500">Choose a unique slug. Existing agent blueprints cannot be overwritten.</span></label>}
+    {!imported ? <button className="btn btn-green" disabled={busy} onClick={approve}>Approve Setup and Save Draft</button> : <>
+      <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); test(sample); }}><label className="block font-medium">Step 3: Test with a sample task<textarea className="input mt-1 min-h-20" maxLength={3000} required value={sample} onChange={(e) => setSample(e.target.value)} placeholder="Describe a simple task for this agent. Use sample data only." /></label><button className={button} disabled={busy || !sample.trim()}>{busy ? 'Testing…' : 'Run Test Conversation'}</button></form>
+      <div className="space-y-2 rounded-lg border border-emerald-300 bg-white p-4"><p className="font-semibold">Step 4: Publish your agent</p><p className="text-xs text-slate-600">Publishing makes this agent available in the customer marketplace.</p><button className="btn btn-green w-full justify-center py-3 text-base" disabled={busy || !preview} onClick={publish}>{busy ? 'Please wait…' : preview ? 'Publish Agent to Marketplace' : 'Run a test above to enable publishing'}</button></div>
+    </>}
     <p className="text-xs text-slate-600">Sandbox tests use sample data and the configured Ghost Intelligence gateway. They do not send emails, call external integrations, or publish content. Integration requirements below are detected from setup files and are not live-tested here.</p>
     <div className="grid gap-3 md:grid-cols-2">{list('Responsibilities', a.responsibilities)}{list('Skills', a.skills)}{list('Workflows', a.workflows)}{list('Onboarding questions', a.onboarding_questions)}{list('Required integrations', a.required_integrations)}{list('Required tools', a.required_tools)}{list('Business Brain requirements', a.business_brain_requirements)}{list('Permissions', a.permissions)}</div>
     <div><h3 className="font-semibold">Files ({files.length})</h3><div className="max-h-32 overflow-auto">{files.map((f) => <p key={f.path} className="break-all">{f.path} · {size(f.bytes)} · {f.readable ? 'Read' : 'Not readable'}</p>)}</div></div>
     {a.warnings?.length > 0 && list('Warnings', a.warnings)}
     <details><summary className="cursor-pointer font-semibold">Generated instructions</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded bg-white p-3 text-xs">{a.generated_instructions || 'No instructions generated.'}</pre></details>
-    <div className="flex flex-wrap gap-2">
-      {!imported ? <button className="btn btn-green btn-sm" disabled={busy} onClick={approve}>Approve Setup · Save Private Draft</button> : <>
-        {cases.map(([label, task]) => <button key={label} className={button} disabled={busy} onClick={() => test(task)}>{label}</button>)}
-        <button className={button} disabled={busy} onClick={testIntegrations}>Test Integrations</button>
-        <button className="btn btn-green btn-sm" disabled={busy || !preview} onClick={publish}>Publish Agent</button>
-      </>}
-    </div>
+    {imported && <details className="rounded-lg bg-white p-3"><summary className="cursor-pointer font-semibold">Optional: run more tests</summary><div className="mt-3 flex flex-wrap gap-2">{cases.map(([label, task]) => <button key={label} className={button} disabled={busy} onClick={() => test(task)}>{label}</button>)}<button className={button} disabled={busy} onClick={testIntegrations}>Test Integrations</button></div></details>}
     {integrationCheck && <div className="rounded-lg bg-white p-3"><strong>Integration configuration check</strong><p className="text-xs text-slate-500">Checks supported providers and server OAuth credential presence only. It does not connect to a customer account or perform a live integration action.</p>{integrationCheck.items.map((x) => <p key={x.name}>{x.name} · {x.supported ? x.configured ? 'Configured' : 'Needs configuration' : 'Unsupported'} · {x.mode}</p>)}</div>}
-    {imported && <p>Private draft saved · Revision {imported.revision}. Run a sandbox test before publishing.</p>}
-    {imported && <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); test(sample); }}><label className="block font-medium">Test sample task<textarea className="input mt-1 min-h-20" maxLength={3000} required value={sample} onChange={(e) => setSample(e.target.value)} placeholder="Enter a sample task without customer data" /></label><button className={button} disabled={busy || !sample.trim()}>Run Test Conversation</button></form>}
+    {imported && <p>Private draft saved · Revision {imported.revision}.</p>}
     {preview && <div className="rounded-lg bg-white p-3"><strong>{preview.mode} · {preview.task}</strong><p className="mt-2 whitespace-pre-wrap">{preview.text}</p><p className="mt-2 text-xs text-slate-500">Sandbox result · no external action was performed.</p></div>}
   </div>;
 }

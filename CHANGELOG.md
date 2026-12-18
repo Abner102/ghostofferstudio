@@ -19,6 +19,11 @@
 - Add a direct AI Workspace link to Super Admin navigation and provide role-checked Workspace access without a paid Workspace pass or customer token balance.
 - Grant published agents to the Super Admin's isolated account, retain model usage and cost tracking, and allow admin Workspace projects without a subscription pass. Customer entitlement enforcement is unchanged.
 
+## Simplified Super Admin agent publishing
+
+- Rename the setup tab to **Upload & Publish Agent** and show review, draft approval, sample test and publish as the primary steps.
+- Surface the marketplace publish action directly and move optional advanced tests into a collapsed section.
+
 ## Customer Workspace chat
 
 - Added authenticated chat streams, conversation search and lifecycle controls, Markdown, browser dictation and document selection.

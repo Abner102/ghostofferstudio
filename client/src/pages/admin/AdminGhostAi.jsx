@@ -91,7 +91,7 @@ export default function AdminGhostAi({ foldersOnly = false }) {
           : <div className="flex flex-wrap gap-2"><button className="btn btn-green" onClick={() => setEditingAgent({ ...BLANK_AGENT })}><Plus className="h-4 w-4" /> Create new agent</button><button className="btn btn-outline" onClick={() => folderPicker.current?.click()}><FolderUp className="h-4 w-4" /> Upload agent folder</button><input ref={folderPicker} type="file" className="sr-only" multiple webkitdirectory="" aria-label="Select an agent setup folder from your computer" onChange={(e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) { setFolderFiles(files); setParams({ view: 'brain' }); } }} /></div>} />
       <div className="mb-5 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         <button className={`btn btn-sm ${activeView === 'overview' ? 'btn-green' : 'btn-outline'}`} onClick={() => { setParams({ view: 'overview' }); }}>Overview & operations</button>
-        <button className={`btn btn-sm ${activeView==='brain'?'btn-green':'btn-outline'}`} onClick={()=>setParams({view:'brain'})}>Agentic AI Library</button>
+        <button className={`btn btn-sm ${activeView==='brain'?'btn-green':'btn-outline'}`} onClick={()=>setParams({view:'brain'})}>Upload & Publish Agent</button>
         <button className={`btn btn-sm ${activeView === 'agents' ? 'btn-green' : 'btn-outline'}`} onClick={() => { setParams({}); }}>Agent management</button>
         <button className={`btn btn-sm ${activeView === 'folders' ? 'btn-green' : 'btn-outline'}`} onClick={() => { setParams({ view: 'folders' }); }}>Agent folders</button>
       </div>

@@ -8,7 +8,7 @@ Super Admins can open a role-based Workspace from the admin navigation without a
 
 ## Super Admin Agent Setup Centre
 
-The Agent Repository accepts native folder selections and ZIP packages for structured Ghost Intelligence analysis. Setup analysis selects the highest-priority enabled model with configured server credentials across the native tiers. Super Admin can review detected responsibilities, workflows, onboarding, integrations, permissions, files and warnings, save an approved private draft, run sandbox previews, check provider configuration, and explicitly publish an agent. Uploaded scripts are never executed. Integration configuration checks do not establish customer OAuth access or perform live external actions.
+The Agent Repository accepts native folder selections and ZIP packages for structured Ghost Intelligence analysis. Setup analysis selects the highest-priority enabled model with configured server credentials across the native tiers. The Super Admin flow is labeled Upload & Publish Agent and guides the user through review, private draft approval, a sample test, then marketplace publishing. Optional advanced tests remain available. Uploaded scripts are never executed. Integration configuration checks do not establish customer OAuth access or perform live external actions.
 
 ## Workforce and native inference
 
