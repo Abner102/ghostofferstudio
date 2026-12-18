@@ -54,10 +54,16 @@ export async function navigation(base, admin, member) {
         current = path;
         try {
           await page.setViewportSize({ width: 1380, height: 920 });
-          await nav
-            .locator('a[href="' + path + '"]')
-            .first()
-            .click();
+          const link = nav.locator('a[href="' + path + '"]').first();
+          if (!(await link.isVisible())) {
+            const more = nav.locator('details > summary').first();
+            if (await more.count()) {
+              await more.click();
+              await nav.locator('details').evaluate((details) => { details.open = true; });
+              await link.waitFor({ state: 'visible' });
+            }
+          }
+          await link.click();
           await page.waitForURL(base + path);
           await page.waitForFunction(
             () =>

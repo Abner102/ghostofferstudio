@@ -4,6 +4,10 @@ Open **AI Workspace** in the customer dashboard. Pick an activated assistant, se
 
 The Workspace opens directly into an expanded chat layout sized for the available screen. On smaller screens the conversation list and intelligence panel adapt above the chat area; account, agent and integration management remain in the dashboard navigation.
 
+Customer navigation keeps Home, My AI Team, AI Workspace, My Business, My Tasks and Settings visible. Less common learning, billing, integration and developer pages remain under **More**. The Home screen reads real customer task history and active employee assignments. A customer can now view and update their own Business information before activating an agent. Business information and documents are account-scoped; remote MCP access continues to check its subscription, agent grants and Business Brain permissions.
+
+New members can skip the optional welcome videos, membership details and program introduction to enter the dashboard. The server keeps existing memberships and creates Free membership only if the account does not yet have one.
+
 Super Admins can open the same Workspace from **AI Workspace** in the admin navigation. Backend role checks grant them a private administrative Workspace and access records for published agents without a paid Workspace pass or customer token balance. Calls still use configured Ghost Intelligence models and are included in platform usage and cost records. Customer accounts continue to require their own subscriptions, agent entitlements and credits.
 
 ## How requests run

@@ -6,6 +6,8 @@ The [chat implementation and verification guide](WORKSPACE-CHAT.md) covers the c
 
 The AI Workspace opens directly into a full-height, responsive conversation view. Conversation history and search, assistant selection, chat actions and the Intelligence panel stay in the chat; plan, workforce and integration management are available from their dedicated navigation pages.
 
+Customer navigation is simplified to Home, My AI Team, AI Workspace, My Business, My Tasks and Settings. Existing learning, membership, integration and developer routes remain available under the expandable More menu. The Home screen uses account-scoped AI and task data and does not invent activity. Customers can skip optional registration videos and program introduction to enter the app, then open and save their own Business information before activating an AI employee. Profile and document operations remain scoped to the signed-in account; remote MCP access still requires its existing subscription, agent grants and Business Brain permissions.
+
 Super Admins can open a role-based Workspace from the admin navigation without a paid Workspace pass or customer token balance. Published agents are granted to the Super Admin account using isolated admin access records; model calls remain subject to configured gateway capacity and are usage-metered. Customer entitlements are unchanged.
 
 ## Super Admin Agent Setup Centre

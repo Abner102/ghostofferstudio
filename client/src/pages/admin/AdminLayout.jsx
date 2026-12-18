@@ -12,6 +12,7 @@ import {
   PieChart,
   PlusSquare,
   Radio,
+  Search,
   ClipboardList,
   CreditCard,
   Crown,
@@ -47,75 +48,71 @@ import InstallApp from '../../components/InstallApp';
 
 const GROUPS = [
   [
-    'Command',
+    'Platform',
     [
       ['/admin', 'Command Centre', BarChart3, true],
-      ['/dashboard/ai/workspace', 'AI Workspace', Bot],
       ['/admin/members', 'Customers', Users, true],
+      ['/admin/studio', 'Subscription Management', Crown],
+      ['/admin/finance', 'Finance and Revenue', PieChart],
+      ['/admin/credits', 'AI Credit Management', CreditCard],
+      ['/admin/payments', 'Payments', CreditCard],
+      ['/admin/memberships', 'Memberships and plans', Crown],
+    ],
+  ],
+  [
+    'AI System',
+    [
+      ['/dashboard/ai/workspace', 'AI Workspace', Bot],
       ['/admin/ghost-ai?view=brain', 'AI Agent Repository', FolderTree],
       ['/admin/ghost-ai', 'Agent Marketplace', Bot, true],
       ['/admin/models', 'AI Model Management', Cpu],
       ['/admin/brains', 'Business Brain Management', Layers],
       ['/admin/mcp', 'MCP Management', Plug],
-      ['/admin/plugins', 'Plugin Marketplace', LayoutGrid],
+      ['/admin/plugins', 'Plugin Management', LayoutGrid],
+      ['/admin/studio?view=ideas', 'Ghost Intelligence', Bot],
     ],
   ],
   [
-    'Business',
+    'Operations',
     [
-      ['/admin/studio', 'Subscription Management', Crown],
-      ['/admin/finance', 'Finance and Revenue', PieChart],
-      ['/admin/credits', 'AI Credit Management', CreditCard],
-      ['/admin/automation', 'Automation Management', CalendarRange],
-      ['/admin/studio?view=ideas', 'AI Intelligence Assistant', Bot],
-      ['/admin/campaigns', 'Communication Centre', Megaphone, true],
+      ['/admin/automation', 'Automations and briefings', CalendarRange],
       ['/admin/questions', 'Customer Support', MessageCircleQuestion],
-      ['/admin/affiliates', 'Affiliate Management', Users],
-    ],
-  ],
-  [
-    'Platform',
-    [
-      ['/admin/infrastructure', 'Infrastructure Monitoring', Activity],
-      ['/admin/audit', 'Security and Permissions', ShieldOff],
-      ['/admin/content', 'Website Content Management', LayoutTemplate],
-      ['/admin/features', 'System Settings', Settings2],
-    ],
-  ],
-  [
-    'Memberships',
-    [
-      ['/admin/payments', 'Payments', CreditCard],
-      ['/admin/memberships', 'Memberships & VIP', Crown],
-      ['/admin/feature-cards', 'Feature catalogue', LayoutGrid],
-      ['/admin/ghost-ai/folders', 'Agent folders', FolderTree],
-    ],
-  ],
-  [
-    'Messages',
-    [
+      ['/admin/campaigns', 'Communications', Megaphone, true],
       ['/admin/messages', 'Send a message', Send],
-      ['/admin/announcements', 'Announcements', Newspaper],
-      ['/admin/notifications', 'Push notifications', Bell],
-      ['/admin/campaigns/history', 'Sent emails', Inbox],
+      ['/admin/notifications', 'Notifications', Bell],
       ['/admin/email-logs', 'Email logs', Mail],
+      ['/admin/campaigns/history', 'Sent emails', Inbox],
+      ['/admin/integrations', 'Paystack and integrations', Plug],
     ],
   ],
   [
-    'Staff access',
+    'Growth',
     [
-      ['/admin/team', 'Main Admin Management', Users],
-      ['/admin/team?view=create', 'Create Main Admin', PlusSquare],
-      ['/admin/team?view=permissions', 'Admin Permissions', Settings2],
-      ['/admin/team?view=logs', 'Admin Activity Logs', History],
+      ['/admin/affiliates', 'Affiliate Management', Users],
+      ['/admin/announcements', 'Announcements', Newspaper],
+      ['/admin/content', 'Website Content', LayoutTemplate],
+      ['/admin/feature-cards', 'Feature catalogue', LayoutGrid],
+      ['/admin/community', 'Business communities', MessageCircle],
+      ['/admin/media', 'Media library', ImageIcon],
+      ['/admin/content-videos', 'Scheduled videos', Clapperboard, true],
+      ['/admin/content-videos/new', 'Add a video', PlusSquare],
+      ['/admin/content-videos/series', 'Video series', Layers],
+      ['/admin/content-videos/analytics', 'Video analytics', PieChart],
+      ['/admin/campaigns/new', 'Write an email', PenSquare],
+      ['/admin/campaigns/audience', 'Email blocks and unsubscribes', ShieldOff],
+      ['/admin/campaigns/reports', 'Email delivery reports', Activity],
     ],
   ],
   [
-    'Training',
+    'People and Learning',
     [
+      ['/admin/team', 'Staff access and permissions', Users],
+      ['/admin/team?view=create', 'Invite a staff member', PlusSquare],
+      ['/admin/team?view=permissions', 'Staff permissions', Settings2],
+      ['/admin/team?view=logs', 'Staff activity history', History],
       ['/admin/youtube-live', 'YouTube Live Scheduler', CalendarRange],
       ['/admin/live', 'Live rooms', Radio],
-      ['/admin/programs', 'Programs & schedule', CalendarRange],
+      ['/admin/programs', 'Programs and schedule', CalendarRange],
       ['/admin/videos', 'Video centre', Video],
       ['/admin/recordings', 'Recordings', Film],
       ['/admin/resources', 'Resources', FolderOpen],
@@ -123,37 +120,27 @@ const GROUPS = [
     ],
   ],
   [
-    'Website',
+    'System',
     [
-      ['/admin/media', 'Media library', ImageIcon],
-      ['/admin/community', 'WhatsApp communities', MessageCircle],
+      ['/admin/infrastructure', 'System health', Activity],
+      ['/admin/audit', 'Security and permissions', ShieldOff],
+      ['/admin/features', 'System settings', Settings2],
+      ['/admin/ghost-ai/folders', 'Agent folders', FolderTree],
     ],
   ],
-  [
-    'Content & Video Management',
-    [
-      ['/admin/content-videos', 'Scheduled videos', Clapperboard, true],
-      ['/admin/content-videos/new', 'Add video', PlusSquare],
-      ['/admin/content-videos/series', 'Video series', Layers],
-      ['/admin/content-videos/analytics', 'Video analytics', PieChart],
-    ],
-  ],
-  [
-    'Email tools',
-    [
-      ['/admin/campaigns/new', 'Write an email', PenSquare],
-      ['/admin/campaigns/audience', 'Unsubscribes & blocks', ShieldOff],
-      ['/admin/campaigns/reports', 'Delivery reports', Activity],
-    ],
-  ],
-  ['System', [['/admin/integrations', 'Paystack & integrations', Plug]]],
 ];
 
 export default function AdminLayout() {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
+  const [navQuery, setNavQuery] = useState('');
   const location = useLocation();
   useEffect(() => setOpen(false), [location.pathname, location.search]);
+  const q = navQuery.trim().toLowerCase();
+  const visibleGroups = GROUPS.map(([group, links]) => [
+    group,
+    q && group.toLowerCase().includes(q) ? links : links.filter(([, label]) => label.toLowerCase().includes(q)),
+  ]).filter(([, links]) => links.length);
 
   const nav = (
     <nav className="flex h-full flex-col" aria-label="Admin">
@@ -163,8 +150,19 @@ export default function AdminLayout() {
       <p className="mx-5 mb-3 rounded-lg bg-gold-400/10 px-3 py-1.5 text-xs font-bold uppercase tracking-widest text-gold-300">
         Super Admin
       </p>
+      <label className="mx-4 mb-4 flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-slate-300 focus-within:border-emerald-400">
+        <Search className="h-4 w-4 shrink-0" />
+        <input
+          type="search"
+          className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-slate-500"
+          placeholder="Find an admin page"
+          aria-label="Find an admin page"
+          value={navQuery}
+          onChange={(e) => setNavQuery(e.target.value)}
+        />
+      </label>
       <div className="flex-1 space-y-5 overflow-y-auto px-3 pb-4">
-        {GROUPS.map(([group, links]) => (
+        {visibleGroups.length ? visibleGroups.map(([group, links]) => (
           <div key={group}>
             <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{group}</p>
             <ul className="space-y-0.5">
@@ -183,7 +181,7 @@ export default function AdminLayout() {
               ))}
             </ul>
           </div>
-        ))}
+        )) : <p className="px-3 py-4 text-sm text-slate-400">No admin pages match “{navQuery}”.</p>}
       </div>
       <div className="space-y-1 border-t border-white/10 p-3">
         <a

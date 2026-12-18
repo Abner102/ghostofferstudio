@@ -120,6 +120,16 @@ try {
   const admin = await user('admin', 'super_admin'),
     alice = await user('alice'),
     bob = await user('bob');
+  const emptyBrain = await call(bob.token, '/api/member/brain');
+  assert.deepEqual(emptyBrain.profile, {}, 'customers can open their own Business information before activating an AI employee');
+  const savedBrain = await call(
+    bob.token,
+    '/api/member/brain',
+    { profile: { company: 'Bob', goals: 'Grow steadily', preferences: 'Keep answers simple' }, memory_enabled: true },
+    200,
+    'PUT',
+  );
+  assert.equal(savedBrain.profile.goals, 'Grow steadily', 'new business profile sections are saved');
   if (process.env.NAV_TEST === '1') await (await import('./navigation.js')).navigation(base, admin.token, alice.token);
   const manage = (path, ...args) => call(admin.token, '/api/admin/ghost-ai/brain/' + path, ...args);
   const upload = (bundle, status = 201) =>

@@ -10,14 +10,16 @@ const fields = {
   description: 'About the business',
   products: 'Products and services',
   pricing: 'Pricing',
-  audience: 'Target audience',
+  audience: 'Customers you want to reach',
+  goals: 'Business goals',
+  preferences: 'How you prefer your AI team to help',
   brand: 'Brand voice',
-  policies: 'Business policies',
-  marketing: 'Marketing',
-  customers: 'Authorized customer information',
-  operations: 'Operating procedures',
-  faq: 'Frequently asked questions',
-  instructions: 'Agent instructions',
+  policies: 'Important policies',
+  marketing: 'Marketing information',
+  customers: 'Customer information your AI team may use',
+  operations: 'How your business works',
+  faq: 'Questions customers often ask',
+  instructions: 'Guidance for your AI team',
 };
 
 export default function BusinessBrain({ subscriptions, start }) {
@@ -36,20 +38,24 @@ export default function BusinessBrain({ subscriptions, start }) {
   }, []);
   const sub = subscriptions.find((s) => s.agent_id === selected);
   const stats = usage.find((s) => s.agent_id === selected);
-  if (!sub) return <section className="card p-6">Subscribe to a published agent to open your workspace.</section>;
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
       <aside className="card space-y-4 p-4">
-        <label className="block text-sm font-semibold">
-          Working with
-          <select className="input mt-2" value={selected} onChange={(e) => setSelected(e.target.value)}>
-            {subscriptions.map((s) => (
-              <option key={s.agent_id} value={s.agent_id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {sub ? (
+          <label className="block text-sm font-semibold">
+            AI employee
+            <select className="input mt-2" value={selected} onChange={(e) => setSelected(e.target.value)}>
+              {subscriptions.map((s) => (
+                <option key={s.agent_id} value={s.agent_id}>{s.name}</option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <div>
+            <h2 className="font-semibold text-slate-900">My Business</h2>
+            <p className="mt-1 text-sm text-slate-600">Add information your AI team can use when you activate an employee.</p>
+          </div>
+        )}
         {stats && (
           <div className="rounded-xl bg-slate-50 p-3 text-sm">
             <strong>
@@ -63,14 +69,13 @@ export default function BusinessBrain({ subscriptions, start }) {
         )}
         <div className="flex flex-wrap gap-2 lg:flex-col">
           {[
-            ['Business Brain', BookOpen],
-            ['Conversations', MessagesSquare],
-            ['Memory', NotebookPen],
+            ['Business information', BookOpen],
+            ...(sub ? [['Conversations', MessagesSquare], ['Saved preferences', NotebookPen]] : []),
           ].map(([name, Icon]) => (
             <button
-              className={`btn btn-sm justify-start ${tab === name ? 'btn-green' : 'btn-outline'}`}
+              className={`btn btn-sm justify-start ${tab === (name === 'Business information' ? 'Business Brain' : name === 'Saved preferences' ? 'Memory' : name) ? 'btn-green' : 'btn-outline'}`}
               key={name}
-              onClick={() => setTab(name)}
+              onClick={() => setTab(name === 'Business information' ? 'Business Brain' : name === 'Saved preferences' ? 'Memory' : name)}
             >
               <Icon size={16} />
               {name}
@@ -93,43 +98,39 @@ export default function BusinessBrain({ subscriptions, start }) {
                 }
               }}
             >
-              <h2 className="text-lg font-bold">My Business Brain</h2>
+              <h2 className="text-xl font-semibold">Business information</h2>
               <p className="text-sm text-slate-600">
-                Your agents share this profile and document library. Third-party AI services may process this profile
-                and relevant excerpts. Leave out passwords, API keys and sensitive personal details.
+                Your AI employees use these details to give you more useful help. Don’t add passwords, API keys or private personal information.
               </p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {Object.entries(fields).map(([key, label]) => (
-                  <label key={key} className="text-sm font-medium">
-                    {label}
-                    <textarea
-                      className="input mt-1 min-h-20"
-                      maxLength={2000}
-                      value={settings.profile[key] || ''}
-                      onChange={(e) =>
-                        setSettings({ ...settings, profile: { ...settings.profile, [key]: e.target.value } })
-                      }
-                    />
+              {[
+                ['Business overview', ['company', 'description']],
+                ['Products and customers', ['products', 'pricing', 'audience', 'customers']],
+                ['Goals and preferences', ['goals', 'preferences', 'brand', 'marketing']],
+                ['How the business works', ['policies', 'operations', 'faq', 'instructions']],
+              ].map(([group, keys]) => (
+                <fieldset key={group} className="grid gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
+                  <legend className="px-1 text-sm font-semibold text-slate-800">{group}</legend>
+                  {keys.map((key) => (
+                    <label key={key} className="text-sm font-medium text-slate-700">
+                      {fields[key]}
+                      <textarea className="input mt-1 min-h-20" maxLength={2000} value={settings.profile[key] || ''} onChange={(e) => setSettings({ ...settings, profile: { ...settings.profile, [key]: e.target.value } })} />
+                    </label>
+                  ))}
+                </fieldset>
+              ))}
+              <details className="rounded-xl bg-slate-50 p-4">
+                <summary className="cursor-pointer text-sm font-medium">Privacy and saved preferences</summary>
+                <div className="mt-4 space-y-3">
+                  <label className="flex gap-2 text-sm">
+                    <input type="checkbox" checked={settings.memory_enabled} onChange={(e) => setSettings({ ...settings, memory_enabled: e.target.checked })} />
+                    Let AI employees save preferences you approve.
                   </label>
-                ))}
-              </div>
-              <label className="flex gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={settings.memory_enabled}
-                  onChange={(e) => setSettings({ ...settings, memory_enabled: e.target.checked })}
-                />{' '}
-                Allow agents to read and save memories. Turning this off keeps saved entries and past replies.
-              </label>
-              <label className="flex gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={settings.allow_support}
-                  onChange={(e) => setSettings({ ...settings, allow_support: e.target.checked })}
-                />{' '}
-                Allow a super admin to inspect my profile, document names and short previews for support until I turn
-                this off.
-              </label>
+                  <label className="flex gap-2 text-sm">
+                    <input type="checkbox" checked={settings.allow_support} onChange={(e) => setSettings({ ...settings, allow_support: e.target.checked })} />
+                    Allow Super Admin support to review this information until I turn this off.
+                  </label>
+                </div>
+              </details>
               <button className="btn btn-green">Save business profile</button>
             </form>
             <Documents />

@@ -4,14 +4,17 @@ import {
   Users,
   Bell,
   BookOpen,
+  Bot,
   CalendarDays,
   Clapperboard,
   ClipboardList,
   Crown,
+  ChevronDown,
   FolderDown,
   Home,
   Key,
   LayoutGrid,
+  LifeBuoy,
   LogOut,
   Megaphone,
   Menu,
@@ -27,33 +30,34 @@ import { Logo, TierBadge, PageLoader } from '../../components/ui';
 import InstallApp from '../../components/InstallApp';
 
 const NAV = [
-  ['/dashboard', 'Overview', Home, true],
+  ['/dashboard', 'Home', Home, true],
+  ['/dashboard/ai/agents', 'My AI Team', Users],
   ['/dashboard/ai/workspace', 'AI Workspace', Sparkles],
-  ['/dashboard/ai/plugins', 'Integrations', LayoutGrid],
-  ['/dashboard/ai/plans', 'Subscription Management', Crown],
-  ['/dashboard/ai/agents', 'My AI Workforce', Sparkles],
-  ['/dashboard/ai/brain', 'My Business Brain', BookOpen],
-  ['/dashboard/ai/automation', 'Automation', CalendarDays],
-  ['/dashboard/ai/affiliates', 'Affiliate Centre', Users],
-  ['/dashboard/ai/conversations', 'Conversations', MessageCircleQuestion],
-  ['/dashboard/ai/activity', 'Agent activity', ClipboardList],
-  ['/dashboard/ai/connections', 'MCP Access', LayoutGrid],
-  ['/dashboard/ai/usage', 'AI Usage and Credits', Crown],
-  ['/dashboard/ai/security', 'Profile & security', Settings],
-  ['/dashboard/api-tokens', 'API Tokens', Key],
-  ['/dashboard/live', 'Live', Radio],
-  ['/dashboard/features', 'All features', LayoutGrid],
-  ['/dashboard/agents', 'AI Agent Marketplace', Sparkles],
+  ['/dashboard/ai/brain', 'My Business', BookOpen],
+  ['/dashboard/ai/activity', 'My Tasks', ClipboardList],
+  ['/dashboard/ai/settings', 'Settings', Settings],
+];
+const MORE_NAV = [
+  ['/dashboard/agents', 'Explore AI employees', Bot],
+  ['/dashboard/ai/plugins', 'Connected applications', LayoutGrid],
+  ['/dashboard/ai/plans', 'Plan and payments', Crown],
+  ['/dashboard/ai/automation', 'Scheduled briefings', CalendarDays],
+  ['/dashboard/ai/conversations', 'Conversation history', MessageCircleQuestion],
+  ['/dashboard/ai/connections', 'Connect ChatGPT or Claude', Sparkles],
+  ['/dashboard/ai/usage', 'AI usage', Crown],
+  ['/dashboard/ai/affiliates', 'Affiliate program', Users],
+  ['/dashboard/api-tokens', 'Developer access', Key],
+  ['/dashboard/live', 'Live sessions', Radio],
   ['/dashboard/program', 'Program schedule', CalendarDays],
   ['/dashboard/lessons', 'Video lessons', Clapperboard],
-  ['/dashboard/library', 'Videos & recordings', BookOpen],
-  ['/dashboard/resources', 'Resources', FolderDown],
+  ['/dashboard/library', 'Videos and recordings', BookOpen],
+  ['/dashboard/resources', 'Learning resources', FolderDown],
   ['/dashboard/assignments', 'Assignments', ClipboardList],
-  ['/dashboard/questions', 'Customer Support', MessageCircleQuestion],
+  ['/dashboard/features', 'All features', LayoutGrid],
+  ['/dashboard/questions', 'Help and support', MessageCircleQuestion],
   ['/dashboard/announcements', 'Announcements', Megaphone],
   ['/dashboard/notifications', 'Notifications', Bell],
   ['/dashboard/upgrade', 'Membership', Crown],
-  ['/dashboard/profile', 'Account Settings', Settings],
 ];
 
 export default function MemberLayout() {
@@ -108,7 +112,8 @@ export default function MemberLayout() {
         <p className={`truncate text-sm font-semibold ${premium ? 'text-white' : 'text-slate-900'}`}>{user.fullName}</p>
         <TierBadge tier={user.tier} className="mt-1" />
       </div>
-      <ul className="flex-1 space-y-1 overflow-y-auto px-3">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+      <ul className="space-y-1 px-3">
         {NAV.map(([to, label, Icon, end]) => (
           <li key={to}>
             <NavLink
@@ -145,7 +150,36 @@ export default function MemberLayout() {
           </li>
         ))}
       </ul>
+      <details className="mx-3 mt-3 border-t border-slate-200/70 pt-2" open={MORE_NAV.some(([to]) => location.pathname === to)}>
+        <summary className={`flex cursor-pointer list-none items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${premium ? 'text-slate-300 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-100'}`}>
+          <LayoutGrid className="h-4 w-4" />
+          <span className="flex-1">More</span>
+          <ChevronDown className="h-4 w-4 transition-transform open:rotate-180" />
+        </summary>
+        <ul className="mt-1 max-h-[36vh] space-y-1 overflow-y-auto pl-3">
+          {MORE_NAV.map(([to, label, Icon]) => (
+            <li key={to}>
+              <NavLink
+                to={to}
+                className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${isActive ? premium ? 'bg-gold-400 text-slate-900' : 'bg-brand-blue text-white' : premium ? 'text-slate-300 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-100'}`}
+              >
+                <Icon className="h-4 w-4" /> <span className="flex-1">{label}</span>
+                {to === '/dashboard/notifications' && unread > 0 && <span className="rounded-full bg-red-500 px-1.5 text-xs font-bold text-white">{unread}</span>}
+                {to === '/dashboard/announcements' && annUnread > 0 && <span className="rounded-full bg-red-500 px-1.5 text-xs font-bold text-white">{annUnread}</span>}
+                {to === '/dashboard/live' && live && <span className="rounded-full bg-red-600 px-1.5 text-[10px] font-bold text-white">LIVE</span>}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </details>
+      </div>
       <div className="p-3">
+        <NavLink
+          to="/dashboard/questions"
+          className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${premium ? 'text-emerald-200 hover:bg-white/10' : 'text-emerald-800 hover:bg-emerald-50'}`}
+        >
+          <LifeBuoy className="h-4 w-4" /> Get help
+        </NavLink>
         <InstallApp
           className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${premium ? 'text-gold-300 hover:bg-white/10' : 'text-brand-blue hover:bg-slate-100'}`}
         />

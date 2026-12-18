@@ -352,6 +352,15 @@ await test('free member skip -> program_intro -> complete; VIP welcome refused',
   const { rows } = await pool.query(`SELECT m.source, m.tier FROM memberships m JOIN users u ON u.id = m.user_id WHERE u.email = 'bola@example.com'`);
   assert.deepEqual(rows[0], { source: 'skip', tier: 'free' });
 });
+await test('new member can skip optional onboarding and enter the app', async () => {
+  const token = await register('Onboarding Skip', 'onboarding-skip@example.com');
+  const result = await api('POST', '/api/onboarding/advance', { token, body: { action: 'skip_optional' } });
+  assert.equal(result.body.step, 'complete');
+  const { rows } = await pool.query(
+    `SELECT m.source,m.tier FROM memberships m JOIN users u ON u.id=m.user_id WHERE u.email='onboarding-skip@example.com'`,
+  );
+  assert.deepEqual(rows[0], { source: 'registration', tier: 'free' }, 'skipping onboarding preserves the membership created at registration');
+});
 
 // ============================================================ Payments
 console.log('Paystack payments');

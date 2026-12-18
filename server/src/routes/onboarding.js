@@ -41,7 +41,7 @@ router.get('/', ah(async (req, res) => {
 }));
 
 const advanceSchema = z.object({
-  action: z.enum(['intro_done', 'skip_membership', 'program_intro_done', 'vip_welcome_done']),
+  action: z.enum(['intro_done', 'skip_membership', 'program_intro_done', 'vip_welcome_done', 'skip_optional']),
 });
 
 router.post('/advance', ah(async (req, res) => {
@@ -64,6 +64,13 @@ router.post('/advance', ah(async (req, res) => {
     next = eligibleForVipWelcome(ctx) ? 'vip_welcome' : 'complete';
   }
   if (action === 'vip_welcome_done' && step === 'vip_welcome') next = 'complete';
+  if (action === 'skip_optional' && step !== 'complete') {
+    next = 'complete';
+    await query(
+      `INSERT INTO memberships (user_id, tier, source) VALUES ($1, 'free', 'skip') ON CONFLICT (user_id) DO NOTHING`,
+      [req.user.id],
+    );
+  }
 
   if (next !== step) {
     await query('UPDATE users SET onboarding_step = $2, updated_at = now() WHERE id = $1', [req.user.id, next]);

@@ -1,78 +1,12 @@
-import YoutubeLive from './YoutubeLive';
-import {CommandOverview} from './CommandCentre';
 import { Link } from 'react-router-dom';
-import {
-  ArrowRight, Bell, BookOpen, CalendarDays, CheckCircle2, ClipboardList, Crown, ExternalLink, FolderDown, Gem, Lock,
-  MessageCircle, MessageCircleQuestion, PlayCircle, Radio, Sparkles, Video,
-} from 'lucide-react';
+import { ArrowRight, Bot, CheckCircle2, Clock3, Database, Sparkles, Users } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { formatDateTime, formatTime, naira, timeAgo, tierLabel } from '../../lib/format';
-import Countdown from '../../components/Countdown';
-import { UpcomingLessons } from './VideoLessons';
-import { LiveBanner } from './LiveRooms';
-import FeatureCatalogue from '../../components/FeatureCatalogue';
-import VideoPlayer from '../../components/VideoPlayer';
-import { AnnouncementsPanel } from './Announcements';
-import { ErrorBox, SkeletonCards, TierBadge, useApi } from '../../components/ui';
-import { optimized } from '../../lib/img';
+import { ErrorBox, PageLoader, useApi } from '../../components/ui';
+import { formatDateTime, formatTime, tierLabel } from '../../lib/format';
 
-const STAT_TONES = {
-  blue: 'from-blue-500 to-brand-blue shadow-blue-500/30',
-  green: 'from-emerald-400 to-brand-green shadow-emerald-500/30',
-  gold: 'from-gold-300 to-gold-500 shadow-gold-500/30',
-  violet: 'from-violet-400 to-violet-600 shadow-violet-500/30',
-};
-
-function greeting() {
-  const h = new Date().getHours();
-  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-}
-
-function DashboardSkeleton() {
-  return (
-    <div className="space-y-8" role="status" aria-label="Loading your dashboard">
-      <div className="skeleton h-44 rounded-3xl" />
-      <SkeletonCards count={4} />
-      <div className="grid gap-8 lg:grid-cols-3"><div className="skeleton h-64 lg:col-span-2" /><div className="skeleton h-64" /></div>
-    </div>
-  );
-}
-
-export function CommunityCards({ community, title = 'Community' }) {
-  return (
-    <section>
-      <h2 className="mb-3 text-lg font-semibold text-slate-900">{title}</h2>
-      <div className="grid gap-4 md:grid-cols-3">
-        {community.map((c) => {
-          const tone = c.key === 'vvip' ? 'from-slate-900 to-slate-800 text-white ring-gold-400' : c.key === 'vip' ? 'from-gold-50 to-white ring-gold-300' : 'from-green-50 to-white ring-green-200';
-          return (
-            <div key={c.key} className={`flex flex-col rounded-2xl bg-gradient-to-br p-5 ring-1 ${tone}`}>
-              <div className="mb-2 flex items-center gap-2">
-                <MessageCircle className={`h-5 w-5 ${c.key === 'vvip' ? 'text-gold-300' : 'text-brand-green'}`} />
-                <h3 className="font-semibold">{c.name}</h3>
-              </div>
-              <p className={`flex-1 text-sm ${c.key === 'vvip' ? 'text-slate-300' : 'text-slate-600'}`}>{c.description}</p>
-              <div className="mt-4">
-                {c.locked ? (
-                  <Link to="/dashboard/upgrade" className={`flex items-center gap-2 text-sm font-semibold ${c.key === 'vvip' ? 'text-gold-300' : 'text-gold-600'}`}>
-                    <Lock className="h-4 w-4" /> {tierLabel(c.min_tier)} members only. Upgrade to join
-                  </Link>
-                ) : c.url ? (
-                  <a href={c.url} target="_blank" rel="noopener noreferrer" className={`btn w-full ${c.key === 'vvip' ? 'btn-gold' : 'btn-green'}`}>
-                    Join on WhatsApp <ExternalLink className="h-4 w-4" />
-                  </a>
-                ) : (
-                  <p className={`text-sm ${c.key === 'vvip' ? 'text-slate-400' : 'text-slate-500'}`}>The link will be shared soon.</p>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
+const shortDate = (value) => (value ? new Date(value).toLocaleDateString() : '');
+const count = (value) => Number(value || 0).toLocaleString();
 
 export function SessionRow({ s }) {
   const now = Date.now();
@@ -83,212 +17,161 @@ export function SessionRow({ s }) {
       <div className="min-w-0">
         <p className="flex flex-wrap items-center gap-2 font-medium text-slate-900">
           {s.title}
-          {s.min_tier !== 'free' && <TierBadge tier={s.min_tier} />}
-          {live && <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white"><Radio className="h-3 w-3 animate-pulse" /> LIVE</span>}
+          {s.min_tier !== 'free' && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">{tierLabel(s.min_tier)}</span>}
+          {live && <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">LIVE</span>}
         </p>
-        <p className="text-sm text-slate-500">{s.start_at ? `${formatDateTime(s.start_at)}${s.end_at ? ` – ${formatTime(s.end_at)}` : ''}` : 'Time to be announced'} · <span className="capitalize">{s.session_type}</span></p>
+        <p className="text-sm text-slate-500">
+          {s.start_at ? `${formatDateTime(s.start_at)}${s.end_at ? ` – ${formatTime(s.end_at)}` : ''}` : 'Time to be announced'} ·{' '}
+          <span className="capitalize">{s.session_type}</span>
+        </p>
         {s.description && <p className="mt-1 text-sm text-slate-600">{s.description}</p>}
       </div>
-      <div className="shrink-0">
-        {s.locked ? (
-          <Link to="/dashboard/upgrade" className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600">
-            <Lock className="h-3.5 w-3.5 text-gold-500" /> Upgrade to join
-          </Link>
-        ) : s.meeting_link && !over ? (
-          <a href={s.meeting_link} target="_blank" rel="noopener noreferrer" className={`btn btn-sm ${live ? 'btn-danger' : 'btn-green'}`}>
-            {live ? 'Join now' : 'Session link'} <ExternalLink className="h-3.5 w-3.5" />
-          </a>
-        ) : over ? (
-          <Link to="/dashboard/library" className="text-xs font-semibold text-brand-blue">Watch recording</Link>
-        ) : (
-          <span className="text-xs text-slate-500">Link coming soon</span>
-        )}
-      </div>
+      {s.locked ? (
+        <Link to="/dashboard/upgrade" className="text-sm font-semibold text-slate-600">Upgrade to join</Link>
+      ) : s.meeting_link && !over ? (
+        <a href={s.meeting_link} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-green">
+          {live ? 'Join now' : 'Session link'}
+        </a>
+      ) : over ? (
+        <Link to="/dashboard/library" className="text-sm font-semibold text-brand-blue">Watch recording</Link>
+      ) : (
+        <span className="text-sm text-slate-500">Link coming soon</span>
+      )}
     </li>
   );
 }
 
-function Stat({ icon: Icon, label, value, to, tone = 'blue' }) {
+function OverviewCard({ icon: Icon, title, value, detail, to }) {
   return (
-    <Link to={to} className="card lift group relative flex items-center gap-3 overflow-hidden p-4">
-      <span className={`absolute -right-6 -top-6 h-20 w-20 rounded-full bg-gradient-to-br opacity-10 transition group-hover:scale-125 ${STAT_TONES[tone]}`} />
-      <span className={`relative rounded-xl bg-gradient-to-br p-2.5 text-white shadow-lg ${STAT_TONES[tone]}`}><Icon className="h-5 w-5" /></span>
-      <span className="relative min-w-0"><span className="block text-2xl font-extrabold leading-tight text-slate-900">{value}</span><span className="block text-xs text-slate-500">{label}</span></span>
+    <Link to={to} className="group rounded-2xl border border-slate-200 bg-white p-4 transition hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md sm:p-5">
+      <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-800"><Icon size={19} /></span>
+      <p className="mt-4 text-2xl font-semibold tracking-tight text-slate-950">{value}</p>
+      <p className="mt-1 text-sm font-medium text-slate-800">{title}</p>
+      <p className="mt-1 text-xs text-slate-500">{detail}</p>
     </Link>
   );
 }
 
+function activityLabel(row) {
+  if (row.status === 'succeeded') return 'Completed';
+  if (row.status === 'running') return 'In progress';
+  if (row.status === 'queued') return 'Waiting to start';
+  if (row.status === 'failed') return 'Needs attention';
+  return row.status;
+}
+
 export default function Dashboard() {
   const { user } = useAuth();
-  const { data, loading, error, reload } = useApi(() => api('/member/dashboard'));
-  if (loading) return <DashboardSkeleton />;
-  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  const overview = useApi(() => api('/member/command'));
+  const activity = useApi(() => api('/member/command/history?view=activity'));
+  if (overview.loading) return <PageLoader label="Getting your business workspace ready…" />;
+  if (overview.error) return <ErrorBox error={overview.error} onRetry={overview.reload} />;
 
-  const { tier, program, schedule, community, plans, texts, welcomeVideos, recentContent, progress } = data;
-  const premium = tier !== 'free';
-  const vvip = tier === 'vvip';
-  const sessions = schedule.flatMap((d) => d.sessions.map((s) => ({ ...s, day: d.day_number })));
-  const upcoming = sessions.filter((s) => !s.end_at || new Date(s.end_at) > Date.now()).slice(0, 5);
-  const upgrades = plans.filter((p) => p.available && p.purchasable);
+  const data = overview.data;
+  const employees = data.agents.filter((agent) => agent.execution_status === 'active');
+  const working = data.running + data.pending;
+  const name = user.fullName?.trim().split(/\s+/)[0] || 'there';
 
   return (
-    <div className="stagger space-y-8">
-      <YoutubeLive/>
-      <CommandOverview/>
-      <LiveBanner />
-      {/* Welcome */}
-      <section className={`animate-gradient relative overflow-hidden rounded-3xl p-6 shadow-xl sm:p-8 ${vvip
-        ? 'bg-gradient-to-br from-slate-950 via-slate-800 to-slate-950 text-white ring-2 ring-gold-400 shadow-gold-500/10'
-        : premium ? 'bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 text-white shadow-blue-950/20' : 'bg-gradient-to-br from-brand-blue via-blue-700 to-indigo-800 text-white shadow-blue-700/25'}`}>
-        <div className="animate-floaty absolute -right-16 -top-16 h-56 w-56 rounded-full bg-gold-400/25 blur-3xl" />
-        <div className="animate-floaty absolute -bottom-20 left-1/3 h-48 w-48 rounded-full bg-sky-400/20 blur-3xl [animation-delay:2s]" />
-        <div className="pointer-events-none absolute inset-0 opacity-[.07] [background-image:radial-gradient(white_1px,transparent_1px)] [background-size:18px_18px]" />
-        <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="max-w-xl">
-            <div className="mb-3 flex items-center gap-2">
-              <TierBadge tier={tier} />
-              {premium && <span className="text-xs font-semibold uppercase tracking-widest text-gold-300">{vvip ? 'VVIP experience' : 'VIP experience'}</span>}
-            </div>
-            <p className="text-sm font-medium text-white/70">{greeting()}, {user.fullName?.split(' ')[0] || 'there'} 👋</p>
-            <h1 className="mt-1 text-2xl font-bold sm:text-3xl">{texts.welcome}</h1>
-            <p className="mt-2 text-sm text-blue-100">Membership status: <strong className="text-white">{tierLabel(tier)} · {user.membershipStatus === 'active' ? 'Active' : 'Suspended'}</strong></p>
-          </div>
-          {program && (
-            <div className="rounded-2xl bg-white/10 p-4 ring-1 ring-white/15 backdrop-blur">
-              <p className="mb-2 text-sm font-semibold text-white">{program.title}</p>
-              <Countdown startAt={program.start_at} endAt={program.end_at} serverTime={data.serverTime} label="" dark compact />
-            </div>
-          )}
+    <div className="mx-auto max-w-6xl space-y-8 pb-8">
+      <header className="flex flex-col gap-5 rounded-3xl border border-emerald-100 bg-gradient-to-br from-white via-white to-emerald-50 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+        <div>
+          <p className="text-sm font-medium text-emerald-800">Your AI business assistant</p>
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-950">Welcome back, {name}</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
+            Your AI team is ready to help you grow and manage your business.
+          </p>
+        </div>
+        <Link to="/dashboard/ai/workspace" className="btn btn-green shrink-0 px-5 py-3">
+          <Sparkles size={17} /> Start a conversation
+        </Link>
+      </header>
+
+      <section aria-label="Business overview">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <OverviewCard icon={Users} title="AI employees" value={employees.length} detail="Ready to help" to="/dashboard/ai/agents" />
+          <OverviewCard icon={Clock3} title="Tasks in progress" value={working} detail="Being handled by your team" to="/dashboard/ai/activity?status=running" />
+          <OverviewCard icon={CheckCircle2} title="Completed tasks" value={count(data.completed)} detail="Finished work from your team" to="/dashboard/ai/activity?status=succeeded" />
+          <OverviewCard icon={Database} title="Business information" value={data.profile_saved ? 'Added' : 'Not added'} detail={`${count(data.documents)} business documents`} to="/dashboard/ai/brain" />
         </div>
       </section>
 
-      <UpcomingLessons />
-
-      {/* Quick stats */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat icon={CalendarDays} label="Upcoming sessions" value={upcoming.filter((s) => !s.locked).length} to="/dashboard/program" tone="blue" />
-        <Stat icon={Video} label="Videos completed" value={progress.completed} to="/dashboard/library" tone="green" />
-        <Stat icon={Bell} label="Unread notifications" value={data.unreadNotifications} to="/dashboard/notifications" tone="violet" />
-        <Stat icon={premium ? ClipboardList : FolderDown} label={premium ? 'Assignments' : 'Resources'} value={<ArrowRight className="h-5 w-5" />} to={premium ? '/dashboard/assignments' : '/dashboard/resources'} tone="gold" />
-      </div>
-
-      <FeatureCatalogue />
-
-      {/* Exclusive welcome video for paid members */}
-      {premium && (welcomeVideos.vip_welcome || welcomeVideos.vvip_welcome) && (
-        <section className="card overflow-hidden">
-          <div className="grid gap-0 lg:grid-cols-5">
-            <div className="p-4 lg:col-span-3">
-              <VideoPlayer url={(vvip && welcomeVideos.vvip_welcome?.video_url) || welcomeVideos.vip_welcome?.video_url}
-                poster={(vvip && welcomeVideos.vvip_welcome?.thumbnail_url) || welcomeVideos.vip_welcome?.thumbnail_url}
-                linkUrl={(vvip && welcomeVideos.vvip_welcome?.video_url) ? welcomeVideos.vvip_welcome?.link_url : welcomeVideos.vip_welcome?.link_url}
-                linkLabel={(vvip && welcomeVideos.vvip_welcome?.video_url) ? welcomeVideos.vvip_welcome?.link_label : welcomeVideos.vip_welcome?.link_label}
-                extraHtml={(vvip && welcomeVideos.vvip_welcome?.video_url) ? welcomeVideos.vvip_welcome?.extra_html : welcomeVideos.vip_welcome?.extra_html} />
-            </div>
-            <div className="flex flex-col justify-center p-6 lg:col-span-2">
-              <p className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-gold-600">{vvip ? <Gem className="h-4 w-4" /> : <Crown className="h-4 w-4" />} Exclusive welcome</p>
-              <h2 className="text-xl font-bold text-slate-900">{((vvip && welcomeVideos.vvip_welcome) || welcomeVideos.vip_welcome)?.title}</h2>
-              <p className="mt-2 text-sm text-slate-600">{((vvip && welcomeVideos.vvip_welcome) || welcomeVideos.vip_welcome)?.description}</p>
-              <Link to="/vip-welcome" className="btn btn-gold mt-4 self-start">Open my welcome page</Link>
-            </div>
-          </div>
-        </section>
-      )}
-
-      <div className="grid gap-8 lg:grid-cols-3">
-        {/* Schedule */}
-        <section className="card p-5 sm:p-6 lg:col-span-2">
-          <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-slate-900">{premium ? 'Your sessions' : 'Program sessions'}</h2>
-            <Link to="/dashboard/program" className="text-sm font-semibold text-brand-blue">Full schedule</Link>
-          </div>
-          {upcoming.length ? (
-            <ul className="divide-y divide-slate-100">{upcoming.map((s) => <SessionRow key={s.id} s={s} />)}</ul>
-          ) : (
-            <p className="py-6 text-sm text-slate-500">{program ? 'Sessions will appear here once the schedule is published.' : 'The next program will be announced soon.'}</p>
-          )}
-        </section>
-
-        {/* Announcements */}
-        <AnnouncementsPanel />
-      </div>
-
-      {/* Interactive VIP practical area */}
-      {premium && (
-        <section className="grid gap-4 md:grid-cols-3">
-          {[
-            [ClipboardList, 'Practical assignments', 'Complete hands-on exercises and get feedback from the team.', '/dashboard/assignments'],
-            [MessageCircleQuestion, 'Ask the team', 'Send questions about your business and the tools you are learning.', '/dashboard/questions'],
-            [FolderDown, 'Exclusive resources', 'Download templates, guides and workbooks.', '/dashboard/resources'],
-          ].map(([Icon, title, text, to]) => (
-            <Link key={to} to={to} className="card lift group p-5">
-              <span className="mb-3 inline-flex rounded-xl bg-gradient-to-br from-gold-300 to-gold-500 p-2.5 text-slate-900 shadow-lg shadow-gold-500/25"><Icon className="h-5 w-5" /></span>
-              <h3 className="font-semibold text-slate-900">{title}</h3>
-              <p className="mt-1 text-sm text-slate-600">{text}</p>
-              <span className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-brand-blue">Open <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" /></span>
-            </Link>
-          ))}
-        </section>
-      )}
-
-      {/* Training library */}
       <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-slate-900">{premium ? 'Recordings & rewatch library' : 'Training videos'}</h2>
-          <Link to="/dashboard/library" className="text-sm font-semibold text-brand-blue">Open library</Link>
+        <div className="mb-4 flex items-end justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold text-slate-950">My AI team</h2>
+            <p className="mt-1 text-sm text-slate-600">Your active employees and the help they provide.</p>
+          </div>
+          <Link to="/dashboard/ai/agents" className="hidden items-center gap-1 text-sm font-semibold text-emerald-800 sm:flex">
+            Manage team <ArrowRight size={16} />
+          </Link>
         </div>
-        {recentContent.length ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {recentContent.map((c) => (
-              <Link key={c.id} to="/dashboard/library" className="card lift group overflow-hidden">
-                <div className="relative aspect-video overflow-hidden bg-slate-200">
-                  {c.thumbnail_url && <img src={optimized(c.thumbnail_url, 640)} alt="" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" loading="lazy" decoding="async" />}
-                  <span className="absolute inset-0 flex items-center justify-center bg-gradient-to-t from-slate-900/50 to-slate-900/10">
-                    {c.locked ? <Lock className="h-8 w-8 text-white" /> : <PlayCircle className="h-12 w-12 text-white drop-shadow transition group-hover:scale-110" />}
-                  </span>
+        {employees.length ? (
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {employees.slice(0, 6).map((agent) => (
+              <article key={agent.agent_id} className="rounded-2xl border border-slate-200 bg-white p-5">
+                <div className="flex items-center gap-3">
+                  {agent.cover_url ? (
+                    <img src={agent.cover_url} alt="" className="h-11 w-11 rounded-xl object-cover" />
+                  ) : (
+                    <span className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-50 text-emerald-800"><Bot size={21} /></span>
+                  )}
+                  <div className="min-w-0">
+                    <h3 className="truncate font-semibold text-slate-950">{agent.name}</h3>
+                    <p className="text-xs text-emerald-800">Ready to help</p>
+                  </div>
                 </div>
-                <div className="p-4">
-                  <p className="text-xs font-semibold uppercase text-brand-blue">{c.type === 'recording' ? 'Recording' : c.category || 'Video'}</p>
-                  <p className="mt-1 font-medium text-slate-900">{c.title}</p>
-                  {c.locked && <p className="mt-1 text-xs text-gold-600">{tierLabel(c.min_tier)} members only</p>}
-                </div>
-              </Link>
+                <p className="mt-4 line-clamp-3 text-sm leading-6 text-slate-600">{agent.description || 'Your AI employee is ready to work with you.'}</p>
+                <p className="mt-3 line-clamp-2 text-xs text-slate-500">{agent.capabilities.slice(0, 3).join(' · ')}</p>
+                <p className="mt-3 text-xs text-slate-500">Recent work: {agent.last_activity ? shortDate(agent.last_activity) : 'No tasks yet'}</p>
+                <Link to={`/dashboard/ai/workspace?agent=${agent.agent_id}`} className="btn btn-outline btn-sm mt-4 w-full">Chat with {agent.name}</Link>
+              </article>
             ))}
           </div>
-        ) : <p className="text-sm text-slate-500">Videos will appear here as they are published.</p>}
-      </section>
-
-      <CommunityCards community={community} title={texts.communityTitle || 'Community'} />
-
-      {/* Upgrades */}
-      {upgrades.length > 0 && (
-        <section className={`relative overflow-hidden rounded-3xl p-6 sm:p-8 ${tier === 'vip' ? 'animate-gradient bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white' : 'bg-gradient-to-br from-gold-50 via-white to-gold-100 ring-1 ring-gold-200'}`}>
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-            <div className="max-w-xl">
-              <p className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-gold-500"><Sparkles className="h-4 w-4" /> Upgrade</p>
-              <h2 className="text-2xl font-bold">{texts.upgradeTitle}</h2>
-              <p className={`mt-2 ${tier === 'vip' ? 'text-slate-300' : 'text-slate-600'}`}>{texts.upgradeText}</p>
-              <ul className="mt-4 grid gap-1 sm:grid-cols-2">
-                {upgrades[0].benefits.slice(0, 6).map((b) => (
-                  <li key={b} className="flex gap-2 text-sm"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-brand-green" />{b}</li>
-                ))}
-              </ul>
-            </div>
-            <div className="flex flex-col gap-2">
-              {upgrades.map((p) => (
-                <Link key={p.tier} to="/dashboard/upgrade" className={`btn ${p.tier === 'vvip' ? 'btn-gold' : 'btn-green'} px-6 py-3`}>
-                  Upgrade to {p.tier.toUpperCase()} · {naira(p.price_naira)}
-                </Link>
-              ))}
+        ) : (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 sm:p-8">
+            <div className="mx-auto max-w-lg text-center">
+              <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-emerald-50 text-emerald-800"><Bot size={24} /></span>
+              <h3 className="mt-4 text-lg font-semibold text-slate-950">Choose your first AI employee</h3>
+              <p className="mt-2 text-sm leading-6 text-slate-600">Pick an assistant for the kind of work you need help with. You can add more later.</p>
+              <Link to="/dashboard/agents" className="btn btn-green mt-4">Explore AI employees <ArrowRight size={16} /></Link>
             </div>
           </div>
-        </section>
-      )}
+        )}
+        <Link to="/dashboard/ai/agents" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-emerald-800 sm:hidden">
+          Manage my team <ArrowRight size={16} />
+        </Link>
+      </section>
 
-      {!premium && plans.some((p) => !p.available) && (
-        <p className="text-center text-xs text-slate-500">{plans.find((p) => !p.available)?.unavailable_message}</p>
-      )}
-      <p className="text-center text-xs text-slate-400"><BookOpen className="mr-1 inline h-3.5 w-3.5" />Email updates are {user.emailOptIn ? 'on' : 'off'}. <Link to="/dashboard/profile" className="underline">Change</Link></p>
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-950">Recent task activity</h2>
+            <p className="mt-1 text-sm text-slate-600">Updates from work your AI team actually ran.</p>
+          </div>
+          <Link to="/dashboard/ai/activity" className="text-sm font-semibold text-emerald-800">View all</Link>
+        </div>
+        {activity.loading ? (
+          <p className="py-4 text-sm text-slate-500">Loading recent tasks…</p>
+        ) : activity.error ? (
+          <ErrorBox error={activity.error} onRetry={activity.reload} />
+        ) : activity.data.items.length ? (
+          <ul className="divide-y divide-slate-100">
+            {activity.data.items.slice(0, 5).map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center gap-3 py-3">
+                <span className={`h-2.5 w-2.5 rounded-full ${row.status === 'succeeded' ? 'bg-emerald-500' : row.status === 'failed' ? 'bg-rose-500' : 'bg-amber-400'}`} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-slate-900">{row.task || 'Task details unavailable'}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">{row.name} · {shortDate(row.activity_at)}</p>
+                </div>
+                <span className="text-xs font-medium text-slate-600">{activityLabel(row)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="py-4 text-sm text-slate-500">No tasks yet. Start a conversation when you’re ready.</p>
+        )}
+      </section>
     </div>
   );
 }

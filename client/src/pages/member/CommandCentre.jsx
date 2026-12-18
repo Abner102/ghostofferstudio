@@ -3,15 +3,15 @@ import { useState, useEffect } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   Bot,
+  Bell,
+  MessageCircleQuestion,
   BrainCircuit,
   CheckCircle2,
   Activity,
   PlugZap,
   ArrowUpRight,
-  Layers,
-  Workflow,
   ShieldCheck,
-  Wrench,
+  Settings,
   Copy,
 } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -21,16 +21,17 @@ import BusinessBrain, { Thread } from './BusinessBrain';
 
 const root = '/dashboard/ai/';
 const titles = {
+  agents: 'My AI Team',
   workspace: 'AI Workspace',
+  settings: 'Settings',
   plugins: 'Plugin marketplace',
   plans: 'Plans & tokens',
-  agents: 'My AI Agents',
-  brain: 'My Business Brain',
+  brain: 'My Business',
   conversations: 'Conversations',
-  activity: 'Agent activity',
-  usage: 'Subscription & usage',
+  activity: 'My Tasks',
+  usage: 'AI usage',
   connections: 'Connected AI platforms',
-  security: 'Profile & security',
+  security: 'Settings',
 };
 const stamp = (v) => (v ? new Date(v).toLocaleString() : '—');
 const button = 'btn btn-sm btn-outline';
@@ -173,130 +174,78 @@ export function CommandOverview() {
   );
 }
 
-function AgentCards({ data }) {
-  const [assigned, setAssigned] = useState(null);
+function AgentCards({ data, refresh }) {
+  const [workforce, setWorkforce] = useState(null);
+  const [busy, setBusy] = useState('');
+  const toast = useToast();
   useEffect(() => {
-    api('/member/studio')
-      .then((d) => setAssigned(d.assigned))
-      .catch(() => {});
+    api('/member/studio').then((d) => setWorkforce(d.workforce)).catch(() => {});
   }, []);
-  const [q, search] = useState(''),
-    [open, show] = useState('');
-  const agents = data.agents.filter((a) =>
-    [a.name, a.description, ...a.capabilities].join(' ').toLowerCase().includes(q.toLowerCase()),
+  const [search, setSearch] = useState('');
+  const agents = data.agents.filter((agent) =>
+    [agent.name, agent.description, ...(agent.capabilities || [])].join(' ').toLowerCase().includes(search.toLowerCase()),
   );
+  async function changeStatus(agent) {
+    const action = agent.execution_status === 'active' ? 'pause' : 'activate';
+    setBusy(agent.agent_id);
+    try {
+      await api(`/member/agents/${agent.agent_id}/${action}`, { method: 'POST', body: {} });
+      toast(action === 'activate' ? 'AI employee is ready to help.' : 'AI employee paused.');
+      await refresh();
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy('');
+    }
+  }
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <input
-          className={field}
-          placeholder="Search agents and capabilities"
-          value={q}
-          onChange={(e) => search(e.target.value)}
-        />
-        <Link to="/dashboard/agents" className={button}>
-          Marketplace
-        </Link>
-      </div>
-      {!agents.length && (
-        <Empty>{q ? 'No matching agents.' : 'Choose an agent in the marketplace or check your membership.'}</Empty>
-      )}
-      <div className="grid items-start gap-4 xl:grid-cols-2">
-        {agents.map((a) => (
-          <article className="card min-w-0 space-y-4 break-words p-5" key={a.agent_id}>
-            <div className="flex flex-wrap items-center gap-3">
-              {a.cover_url ? (
-                <img className="h-12 w-12 rounded-xl object-cover" src={a.cover_url} alt="" />
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium text-emerald-800">Your activated AI employees</p>
+          <h2 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">My AI Team</h2>
+          {workforce && <p className="mt-1 text-sm text-slate-600">{workforce.active} of {workforce.rules.max + workforce.extra} employee spaces in use</p>}
+        </div>
+        <Link to="/dashboard/agents" className="btn btn-green btn-sm">Explore AI employees</Link>
+      </header>
+      <input className="input" placeholder="Find an AI employee" aria-label="Find an AI employee" value={search} onChange={(e) => setSearch(e.target.value)} />
+      {!agents.length ? (
+        <Empty>{search ? 'No matching employees.' : 'Choose your first AI employee to get help with business tasks.'}</Empty>
+      ) : (
+        <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {agents.map((agent) => (
+            <article className="card min-w-0 space-y-4 break-words p-5" key={agent.agent_id}>
+              <div className="flex items-center gap-3">
+                {agent.cover_url ? <img className="h-12 w-12 rounded-xl object-cover" src={agent.cover_url} alt="" /> : <span className="rounded-xl bg-emerald-50 p-3 text-emerald-800"><Bot size={24} /></span>}
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-lg font-semibold text-slate-950">{agent.name}</h3>
+                  <span className={`text-xs font-medium ${agent.execution_status === 'active' ? 'text-emerald-800' : 'text-slate-500'}`}>{agent.execution_status === 'active' ? 'Ready to help' : 'Paused'}</span>
+                </div>
+              </div>
+              <p className="text-sm leading-6 text-slate-600">{agent.description}</p>
+              <div className="flex flex-wrap gap-1.5">{agent.capabilities.slice(0, 3).map((capability) => <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600" key={capability}>{capability}</span>)}</div>
+              <p className="text-xs text-slate-500">Recent activity: {agent.last_activity ? stamp(agent.last_activity) : 'No tasks yet'}</p>
+              {agent.execution_status === 'active' ? (
+                <Link className="btn btn-sm btn-green w-full" to={root + 'workspace?agent=' + agent.agent_id}>Chat with {agent.name}</Link>
               ) : (
-                <span className="rounded-xl bg-blue-50 p-3 text-brand-blue">
-                  <Bot size={24} />
-                </span>
+                <button className="btn btn-sm btn-green w-full" disabled={busy === agent.agent_id} onClick={() => changeStatus(agent)}>{busy === agent.agent_id ? 'Please wait…' : 'Activate employee'}</button>
               )}
-              <div className="min-w-0 flex-1">
-                <h2 className="text-lg font-bold">{a.name}</h2>
-                <span className="text-xs capitalize text-slate-500">
-                  {a.access_basis} · {a.status} subscription
-                </span>
-              </div>
-              <Badge value={a.execution_status} />
-            </div>
-            <p className="text-sm text-slate-600">{a.description}</p>
-            <div className="flex flex-wrap gap-1">
-              {a.capabilities.map((c) => (
-                <span className="rounded-lg bg-slate-100 px-2 py-1 text-xs" key={c}>
-                  {c}
-                </span>
-              ))}
-            </div>
-            <div className="space-y-2 text-sm">
-              {[
-                [Layers, 'Skills', a.public_skills || a.skills + ' registered'],
-                [Workflow, 'Workflows', a.public_workflows || a.workflows + ' registered'],
-                [Wrench, 'Tools', 'Knowledge search, memory and conversation history'],
-              ].map(([Icon, label, value]) => (
-                <div key={label} className="flex gap-2">
-                  <Icon size={16} className="mt-0.5 shrink-0 text-brand-blue" />
-                  <span>
-                    <strong>{label}</strong> · {value}
-                  </span>
+              <details className="border-t pt-3 text-sm">
+                <summary className="cursor-pointer font-medium text-emerald-800">More about this employee</summary>
+                <div className="mt-3 space-y-2 text-slate-600">
+                  <p>This employee can use the business information you choose to share with your AI team.</p>
+                  {agent.execution_status === 'active' && <button className="btn btn-outline btn-sm" disabled={busy === agent.agent_id} onClick={() => changeStatus(agent)}>Pause employee</button>}
+                  <Link className="inline-block" to={agentUrl(agent.agent_id)}>Employee setup and settings</Link>
+                  <Link className="ml-4 inline-block" to={root + 'activity?agent=' + agent.agent_id}>Past work</Link>
                 </div>
-              ))}
-            </div>
-            {open === a.agent_id && (
-              <div className="space-y-2 rounded-xl bg-slate-900 p-4 text-sm text-white">
-                {assigned && (
-                  <p>
-                    Workspace · {assigned.label}
-                  </p>
-                )}
-                <p className="font-semibold">Agent Brain · Read only</p>
-                <p>{a.description}</p>
-                <p>
-                  {a.name} · {a.execution_status}
-                </p>
-                <div className="ml-2 space-y-2 border-l border-slate-500 pl-4 text-slate-200">
-                  <p>Capabilities · {a.capabilities.join(', ') || 'See agent description'}</p>
-                  <p>Skills · {a.public_skills || a.skills + ' resources'}</p>
-                  <p>Workflows · {a.public_workflows || a.workflows + ' definitions'}</p>
-                  <p>Tools · Knowledge search, memory and conversation history</p>
-                  <p>
-                    Knowledge · {a.knowledge} agent references and {data.documents} business documents
-                  </p>
-                  <p>Customer context · profile, allowed preferences and conversation</p>
-                </div>
-              </div>
-            )}
-            <div className="border-t pt-3 text-xs text-slate-500">
-              {a.used} / {a.usage_limit ?? 'Unlimited'} runs · Last activity {stamp(a.last_activity)} ·{' '}
-              <Link className="underline" to={root + 'connections'}>
-                {data.connections} connections
-              </Link>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Link className={button} to={root + 'workspace?agent=' + a.agent_id}>
-                Open workspace
-              </Link>
-              <Link to={agentUrl(a.agent_id)} className="btn btn-sm btn-green">
-                View agent
-              </Link>
-              <button
-                className={button}
-                aria-expanded={open === a.agent_id}
-                onClick={() => show(open === a.agent_id ? '' : a.agent_id)}
-              >
-                View brain
-              </button>
-              <Link className={button} to={root + 'activity?agent=' + a.agent_id}>
-                Activity history
-              </Link>
-            </div>
-          </article>
-        ))}
-      </div>
+              </details>
+            </article>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
-
 function Pager({ offset, page, count, size = 25 }) {
   return (
     <div className="flex gap-2">
@@ -696,7 +645,53 @@ function Usage({ data }) {
 export default function CommandCentre() {
   const { section } = useParams();
   if (section === 'workspace') return <Studio section="workspace" key={section} />;
+  if (section === 'settings') return <SettingsHome />;
   return <CommandSection section={section} />;
+}
+
+function SettingsHome() {
+  const sections = [
+    ['Your account', [
+      ['Personal information', 'Update your name, contact details and account preferences.', '/dashboard/profile', Settings],
+      ['My Business', 'Review the information your AI team uses about your business.', root + 'brain', BrainCircuit],
+    ]],
+    ['AI workspace', [
+      ['Connected applications', 'Choose which apps your AI employees can use.', root + 'plugins', PlugZap],
+      ['AI usage', 'See your tasks and available usage.', root + 'usage', Activity],
+      ['Conversation history', 'Find and continue a past conversation.', root + 'conversations', MessageCircleQuestion],
+    ]],
+    ['Plan and privacy', [
+      ['Plan and payments', 'Review your plan, invoices and available options.', root + 'plans', CheckCircle2],
+      ['Security', 'Review your signed-in account and security settings.', root + 'security', ShieldCheck],
+      ['Notifications', 'Choose which updates you receive.', '/dashboard/notifications', Bell],
+    ]],
+  ];
+  return (
+    <div className="mx-auto max-w-5xl space-y-7">
+      <header>
+        <p className="text-sm font-medium text-emerald-800">Manage your account</p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Settings</h1>
+        <p className="mt-2 text-sm text-slate-600">Choose an area to update. Your AI employees only see information you have authorised.</p>
+      </header>
+      {sections.map(([title, items]) => (
+        <section key={title}>
+          <h2 className="mb-3 text-sm font-semibold text-slate-700">{title}</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {items.map(([label, description, to, Icon]) => (
+              <Link key={label} to={to} className="group flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-emerald-300 hover:shadow-sm">
+                <span className="rounded-xl bg-emerald-50 p-2.5 text-emerald-800"><Icon size={18} /></span>
+                <span className="min-w-0 flex-1">
+                  <strong className="block text-sm text-slate-900">{label}</strong>
+                  <span className="mt-1 block text-sm leading-5 text-slate-600">{description}</span>
+                </span>
+                <ArrowUpRight size={16} className="mt-1 text-slate-400 group-hover:text-emerald-800" />
+              </Link>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
 }
 
 function CommandSection({ section }) {
@@ -706,21 +701,14 @@ function CommandSection({ section }) {
   return (
     <div className="min-w-0 space-y-5">
       <div>
-        <Link to="/dashboard" className="text-xs font-bold uppercase tracking-widest text-brand-blue">
-          AI Business Command Centre
+        <Link to="/dashboard" className="text-sm font-medium text-emerald-800">
+          Home
         </Link>
-        <h1 className="mt-1 text-2xl font-bold text-slate-900">{titles[section] || 'Section unavailable'}</h1>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">{titles[section] || 'Page not found'}</h1>
       </div>
       {['plugins', 'workspace', 'plans'].includes(section) && <Studio section={section} key={section} />}
-      {section === 'agents' && <AgentCards data={data} />}
-      {section === 'brain' &&
-        (data.agents.length ? (
-          <BusinessBrain subscriptions={data.agents.map((a) => ({ ...a, id: a.subscription_id }))} />
-        ) : (
-          <Empty>
-            <Link to="/dashboard/agents">Choose an agent to start your Business Brain</Link>
-          </Empty>
-        ))}
+      {section === 'agents' && <AgentCards data={data} refresh={resource.reload} />}
+      {section === 'brain' && <BusinessBrain subscriptions={data.agents.map((a) => ({ ...a, id: a.subscription_id }))} />}
       {['conversations', 'activity'].includes(section) && <History key={section} data={data} view={section} />}
       {section === 'usage' && <Usage data={data} />}
       {section === 'connections' && <Connections data={data} />}

@@ -32,6 +32,13 @@
 - Added scoped integration reads, editable Business Brain memories, scheduled briefings and single-use approval of email drafts.
 - Added an additive chat migration and tests covering streaming, account boundaries, workflow actions and browser controls. See [Workspace chat](WORKSPACE-CHAT.md).
 
+## Customer experience simplification
+
+- Replaced the long customer sidebar with six primary destinations and a collapsible More menu that keeps existing member features reachable.
+- Reworked Home around live AI team, task and business profile data, and added direct chat links for active AI employees.
+- Made personal Business information available before agent activation and added customer-friendly business goals and preferences fields with strict account ownership.
+- Added a server-checked **Skip for now** path through optional onboarding content while preserving any existing paid membership.
+
 ## Subscription workforce and Ghost Intelligence
 
 - Restricted native inference to three verified families, removed customer overrides and added tool round trips, per-customer metering and server-only activation checks.

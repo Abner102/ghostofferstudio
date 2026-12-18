@@ -24,6 +24,7 @@ function Shell({ step, children, wide }) {
           <Logo />
           <div className="flex items-center gap-3">
             {user && <TierBadge tier={user.tier} />}
+            {user?.role === 'member' && user.onboardingStep !== 'complete' && <SkipOnboarding />}
             <button className="btn btn-ghost btn-sm" onClick={logout}><LogOut className="h-4 w-4" /> <span className="hidden sm:inline">Log out</span></button>
           </div>
         </div>
@@ -67,6 +68,18 @@ function useAdvance() {
     }
   };
   return { advance, busy, error };
+}
+
+function SkipOnboarding() {
+  const { advance, busy, error } = useAdvance();
+  return (
+    <div className="flex items-center gap-2">
+      {error && <span role="alert" className="hidden max-w-48 text-xs text-red-700 sm:inline">{error}</span>}
+      <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => advance('skip_optional')}>
+        {busy ? 'Please wait…' : 'Skip for now'}
+      </button>
+    </div>
+  );
 }
 
 function VideoBlock({ video, fallbackTitle }) {

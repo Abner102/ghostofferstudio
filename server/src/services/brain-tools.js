@@ -181,7 +181,7 @@ export async function runTool(name, input, userId, source = 'website', grants = 
       throw forbidden('Business Brain access disabled.');
   }
   const access = agentId ? await entitlement(userId, agentId) : null;
-  if (name.includes('business_')) await entitlement(userId);
+  if (name.includes('business_') && (remote || name === 'get_business_context')) await entitlement(userId);
   if (source !== 'website' && cid && !grants.includes(knowledge)) throw forbidden('Conversation access is required.');
   switch (name) {
     case 'get_subscription_status': {

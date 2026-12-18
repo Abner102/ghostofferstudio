@@ -41,20 +41,20 @@ memberBrain.post(
 memberBrain.get(
   '/',
   ah(async (req, res) => {
-    await entitlement(req.user.id);
     res.json(await brain(req.user.id));
   }),
 );
 memberBrain.put(
   '/',
   ah(async (req, res) => {
-    await entitlement(req.user.id);
     const fields = [
       'company',
       'description',
       'products',
       'pricing',
       'audience',
+      'goals',
+      'preferences',
       'brand',
       'policies',
       'marketing',
