@@ -32,6 +32,12 @@ export async function migrate({ log = console.log } = {}) {
     await client.query(sql);
     await client.query(await readFile(path.join(here, 'platform.sql'), 'utf8'));
     await client.query(await readFile(path.join(here, 'management.sql'), 'utf8'));
+    await client.query(await readFile(path.join(here, 'tokens.sql'), 'utf8'));
+    await client.query(await readFile(path.join(here, 'renewals.sql'), 'utf8'));
+    await client.query(await readFile(path.join(here, 'notifications-templates.sql'), 'utf8'));
+    await client.query(await readFile(path.join(here, 'affiliate.sql'), 'utf8'));
+    await client.query(await readFile(path.join(here, 'support.sql'), 'utf8'));
+    await client.query(await readFile(path.join(here, 'workflows.sql'), 'utf8'));
 
     for (const p of PLAN_DEFAULTS) {
       await client.query(

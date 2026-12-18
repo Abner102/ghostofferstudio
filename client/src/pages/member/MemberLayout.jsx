@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
-  Bell, BookOpen, CalendarDays, Clapperboard, ClipboardList, Crown, FolderDown, Home, LayoutGrid, LogOut, Megaphone, Menu, MessageCircleQuestion, Radio, Settings, X, Sparkles,
+  Bell, BookOpen, CalendarDays, Clapperboard, ClipboardList, Crown, FolderDown, Home, Key, LayoutGrid, LogOut, Megaphone, Menu, MessageCircleQuestion, Radio, Settings, X, Sparkles,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -20,6 +20,7 @@ const NAV = [
   ['/dashboard/ai/connections','AI connections',LayoutGrid],
   ['/dashboard/ai/usage','AI subscriptions',Crown],
   ['/dashboard/ai/security','Profile & security',Settings],
+  ['/dashboard/api-tokens', 'API Tokens', Key],
   ['/dashboard/live', 'Live', Radio],
   ['/dashboard/features', 'All features', LayoutGrid],
   ['/dashboard/agents', 'AI Agent Marketplace', Sparkles],

@@ -34,6 +34,7 @@ const Operations=lazy(()=>import('./pages/admin/Team').then(m=>({default:m.Opera
 const AdminStudio = lazy(()=>import("./pages/admin/AdminStudio"));
 const CommandCentre = lazy(()=>import('./pages/member/CommandCentre'));
 const AgentMarketplace = lazy(() => import('./pages/member/AgentMarketplace'));
+const ApiTokens = lazy(() => import('./pages/member/ApiTokens'));
 const OAuthAuthorize = lazy(() => import('./pages/OAuthAuthorize'));
 const LiveRooms = lazy(() => import('./pages/member/LiveRooms'));
 const AssignmentsPage = named(memberPages, 'AssignmentsPage');
@@ -145,6 +146,7 @@ export default function App() {
           <Route path="features" element={<FeatureCatalogue title="All features" />} />
           <Route path="ai/:section" element={<CommandCentre/>}/>
           <Route path="agents" element={<AgentMarketplace />} />
+          <Route path="api-tokens" element={<ApiTokens />} />
           <Route path="resources" element={<ResourcesPage />} />
           <Route path="assignments" element={<AssignmentsPage />} />
           <Route path="questions" element={<QuestionsPage />} />
