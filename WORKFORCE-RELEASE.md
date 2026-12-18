@@ -18,6 +18,8 @@ Basic, Pro and Premium were already seeded with 2, 5 and 10 agent slots. Operato
 
 ## Checks and deployment gate
 
+The local navigation sweep visited 50 administrator and 27 member destinations with authenticated test sessions, then checked widths of 1380, 820 and 390 pixels. No route or overflow issue was recorded. The final client build compiled successfully. These checks use a local API and isolated data.
+
 Local results include 164 passing integration tests, a successful production client build, and a passing isolated Brain suite covering subscription changes, team allocation, approval, monthly credits, scheduled email and simulated tool calls. The native transport tests exercise denied tools, HTTP failures, citation matches and conflicting metrics. Local live tests were blocked by missing provider keys. Real delivery and billing are unverified.
 
 Use `node server/test/run-integration.js` for regression tests and `node server/test/brain.js` for isolated PostgreSQL, MCP, billing and workforce exercises. Set `NAV_TEST=1` and `BRAIN_BROWSER=1` for the local Edge suites after building the client. Fixtures simulate providers and payment services.

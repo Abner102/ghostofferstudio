@@ -76,13 +76,14 @@ export async function checkBrowser(base, admin, member, email, staff) {
           await page.getByText('Import agent folders').waitFor();
           await page.getByText('sales', { exact: false }).first().waitFor({ state: 'attached' });
           await page.getByText('instructions.md', { exact: true }).click();
-          await page.locator('textarea').first().waitFor();
-          assert.match(await page.locator('textarea').first().inputValue(), /PRIVATE_SENTINEL/);
+          const editor = page.locator('label').filter({ hasText: 'instructions.md' }).locator('textarea');
+          await editor.waitFor();
+          assert.match(await editor.inputValue(), /PRIVATE_SENTINEL/);
           await page.getByText('Runtime & connections').waitFor();
           await page.goto(base + '/admin/studio');
           await page.getByRole('button', { name: 'Save plan', exact: true }).waitFor();
           await page.getByLabel('Choose record').selectOption('basic');
-          assert.equal(await page.getByLabel('Included agent slots').inputValue(), '2');
+          assert.equal(await page.getByLabel('Maximum active agents before paid add-ons').inputValue(), '2');
           await page.getByRole('button', { name: 'Subscription Analytics', exact: true }).click();
           await page.getByText('Subscriptions by package', { exact: true }).waitFor();
           await page.goto(base + '/admin/team?view=create');
