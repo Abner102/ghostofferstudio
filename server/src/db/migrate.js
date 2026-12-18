@@ -38,6 +38,7 @@ export async function migrate({ log = console.log } = {}) {
     await client.query(await readFile(path.join(here, 'affiliate.sql'), 'utf8'));
     await client.query(await readFile(path.join(here, 'support.sql'), 'utf8'));
     await client.query(await readFile(path.join(here, 'workflows.sql'), 'utf8'));
+    await client.query(await readFile(path.join(here, 'three-tier-models.sql'), 'utf8'));
 
     for (const p of PLAN_DEFAULTS) {
       await client.query(

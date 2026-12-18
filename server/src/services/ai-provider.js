@@ -166,6 +166,35 @@ export async function executeWithModelProvider({job,agent,task,setup}){
   if(legacy?.customerProvided)return complete(legacy,system,user,config.ghostAi.maxOutputTokens);
   if(remote&&!pass?.plan.backend_model)throw fail('Use the external assistant with get_agent_context. Authorize a model through an eligible MCP plan for backend inference.');
   if(!pass)throw fail('Activate a Workspace plan to use hosted AI.');
+  
+  // NEW: Use subscription-based model routing for three-tier system
+  // Get user's membership tier and assigned model
+  const {rows: [membership]} = await query('SELECT tier FROM memberships WHERE user_id=$1', [job.user_id]);
+  const userTier = membership?.tier || 'free';
+  
+  // Get the model assigned to the user's tier
+  const {rows: [tierModel]} = await query('SELECT get_user_model_id($1) as model_id', [job.user_id]);
+  
+  // If the user has a tier-assigned model, use it
+  if (tierModel?.model_id) {
+    const {rows: [assignedModel]} = await query('SELECT * FROM studio_models WHERE id=$1', [tierModel.model_id]);
+    if (assignedModel && assignedModel.enabled) {
+      const limit=config.ghostAi.maxOutputTokens;
+      const hold=Buffer.byteLength(system)+Buffer.byteLength(user)+256+limit;
+      if(!remote)await reserve(job,hold);
+      let used=0;
+      try{
+        const result=await invokeStudioModel(assignedModel,system,user,job.id);
+        used=result.inputTokens+result.outputTokens;
+        return result;
+      }catch(err){
+        // If tier-assigned model fails, fall back to agent-specific models
+        console.error('[ai-provider] Tier-assigned model failed, falling back to agent models:', err.message);
+      }finally{ if(!remote)await settle(job,used); }
+    }
+  }
+  
+  // Fallback to agent-specific models
   const {rows}=await query(`SELECT m.* FROM studio_models m JOIN ai_agents a ON a.id=$1
     JOIN ai_agent_subscriptions s ON s.id=$2 WHERE m.enabled AND (NOT m.premium OR $3)
     AND m.id=ANY(a.studio_models)

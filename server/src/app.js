@@ -21,6 +21,8 @@ import paymentRoutes, { webhookHandler } from './routes/payments.js';
 import adminRoutes from './routes/admin.js';
 import pushRoutes from './routes/push.js';
 import apiTokensRoutes from './routes/api-tokens.js';
+import subscriptionRenewalRoutes from './routes/subscription-renewal.js';
+import adminModelsRoutes from './routes/admin-models.js';
 import { runSchedulerTick } from './services/scheduler.js';
 import { handleDeliveryEvent } from './services/campaigns.js';
 import { verifyWebhookSignature } from './services/email.js';
@@ -136,8 +138,10 @@ export function createApp() {
   app.use('/api/payments', paymentRoutes);
   app.use('/api/operations',operations);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/admin/models', adminModelsRoutes);
   app.use('/api/push', pushRoutes);
   app.use('/api/member/api-tokens', apiTokensRoutes);
+  app.use('/api/subscription', subscriptionRenewalRoutes);
 
   app.use('/api', (_req, _res, next) => next(notFound('API route not found.')));
   serveWebsite(app);
