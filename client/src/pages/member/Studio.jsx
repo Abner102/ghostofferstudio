@@ -24,7 +24,15 @@ export function Summary({ data }) {
   return (
     <div className="grid gap-2 sm:grid-cols-3">
       {[
-        [Wallet, 'Workspace tokens', num(data.balance), workspace?.plan.name || 'See plans', 'plans'],
+        [
+          Wallet,
+          'Workspace tokens',
+          num(data.balance),
+          data.assigned
+            ? data.assigned.label + ' · ' + (data.assigned.ready ? data.assigned.provider : 'Setup required')
+            : workspace?.plan.name || 'See plans',
+          'plans',
+        ],
         [
           Cpu,
           'MCP access',
@@ -206,14 +214,16 @@ function Plans({ data, act, busy, verify }) {
                             {num(p.execution_limit)} executions · {p.plugin_limit} connected accounts
                           </p>
                         )}
-                        {kind === 'workspace' && <p>{p.premium ? 'Premium and standard models' : 'Standard models'}</p>}
-                        {kind === 'mcp' && (
+                        {kind === 'workspace' && (
                           <p>
-                            {p.backend_model
-                              ? 'Includes hosted inference for model tasks'
-                              : 'External reasoning and Studio workflows'}
+                            {{
+                              basic: 'Qwen via OpenRouter',
+                              pro: 'DeepSeek via OpenRouter',
+                              premium: 'Claude Sonnet via Anthropic',
+                            }[p.code] || (p.premium ? 'Premium and standard models' : 'Standard models')}
                           </p>
                         )}
+                        {kind === 'mcp' && <p>External reasoning and Studio workflows</p>}
                       </div>
                       <p>{p.options.features}</p>
                       {kind === 'workspace' && (
@@ -463,23 +473,29 @@ function Workspace({ agent: a, data, act, busy }) {
               />
             </label>
           ))}
-          <label className="min-w-0 md:col-span-2">
-            Preferred Workspace model
-            <select
-              className="input mt-1"
-              value={form.chosen_model || ''}
-              onChange={(e) => set({ ...form, chosen_model: e.target.value || null })}
-            >
-              <option value="">Automatic · approved models in priority order</option>
-              {data.models
-                .filter((m) => a.studio_models.includes(m.id))
-                .map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label} · {m.provider}
-                  </option>
-                ))}
-            </select>
-          </label>
+          {data.assigned ? (
+            <p className="md:col-span-2">
+              Assigned model · {data.assigned.label} · {data.assigned.model} via {data.assigned.provider}
+            </p>
+          ) : (
+            <label className="min-w-0 md:col-span-2">
+              Preferred Workspace model
+              <select
+                className="input mt-1"
+                value={form.chosen_model || ''}
+                onChange={(e) => set({ ...form, chosen_model: e.target.value || null })}
+              >
+                <option value="">Automatic · approved models in priority order</option>
+                {data.models
+                  .filter((m) => a.studio_models.includes(m.id))
+                  .map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label} · {m.provider}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
           <p className="text-xs text-slate-600 md:col-span-2">
             Hosted requests use your agent setup and may use an approved fallback model. Only share business information
             you are authorized to use. Never enter passwords or tokens.
@@ -525,11 +541,11 @@ function Plugins({ data, act, busy }) {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <strong>{p.name}</strong>
               <button
-                disabled={!p.configured || busy}
+                disabled={!p.enabled || !p.configured || busy}
                 className={primary}
                 onClick={() => act('connect', { provider: p.provider })}
               >
-                {p.configured ? 'Connect account' : 'Setup pending'}
+                {!p.configured ? 'Setup pending' : p.enabled ? 'Connect account' : 'Disabled'}
               </button>
             </div>
             <p className="text-sm text-slate-600">{p.hint}</p>
@@ -547,7 +563,7 @@ function Plugins({ data, act, busy }) {
                       <label key={a.agent_id} className="block break-words">
                         <input
                           type="checkbox"
-                          disabled={busy}
+                          disabled={busy || !p.enabled}
                           checked={c.agents.includes(a.agent_id)}
                           onChange={(e) =>
                             act('permissions', {
@@ -656,6 +672,15 @@ export default function Studio({ section }) {
   return (
     <div className="space-y-5 text-sm">
       <Summary data={data} />
+      {data.assigned && (
+        <div className="card p-4 text-sm break-words">
+          <b>Assigned Workspace model · {data.assigned.label}</b>
+          <p>
+            {data.assigned.model} via {data.assigned.provider} ·{' '}
+            {data.assigned.ready ? 'Configured' : 'Provider setup required'}
+          </p>
+        </div>
+      )}
       {section === 'workspace' && (
         <>
           {agent ? (

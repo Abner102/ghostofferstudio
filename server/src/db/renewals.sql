@@ -86,48 +86,20 @@ CREATE INDEX IF NOT EXISTS subscription_status_history_user_idx ON subscription_
 CREATE INDEX IF NOT EXISTS subscription_status_history_subscription_idx ON subscription_status_history(subscription_id);
 CREATE INDEX IF NOT EXISTS subscription_status_history_at_idx ON subscription_status_history(changed_at DESC);
 
--- RLS Policies
 ALTER TABLE payment_methods ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscription_renewals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE renewal_reminders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscription_status_history ENABLE ROW LEVEL SECURITY;
 
 -- Payment Methods: Users can only see their own payment methods
-CREATE POLICY payment_methods_user_isolation ON payment_methods
-  FOR ALL USING (user_id = current_user_id());
 
 -- Subscription Renewals: Users can only see their own renewals
-CREATE POLICY subscription_renewals_user_isolation ON subscription_renewals
-  FOR ALL USING (user_id = current_user_id());
 
 -- Renewal Reminders: Users can only see their own reminders
-CREATE POLICY renewal_reminders_user_isolation ON renewal_reminders
-  FOR ALL USING (user_id = current_user_id());
 
 -- Subscription Status History: Users can only see their own history
-CREATE POLICY subscription_status_history_user_isolation ON subscription_status_history
-  FOR ALL USING (user_id = current_user_id());
 
 -- Super Admin can access all records
-CREATE POLICY payment_methods_admin_access ON payment_methods
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
-
-CREATE POLICY subscription_renewals_admin_access ON subscription_renewals
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
-
-CREATE POLICY renewal_reminders_admin_access ON renewal_reminders
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
-
-CREATE POLICY subscription_status_history_admin_access ON subscription_status_history
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
 
 -- Functions
 
@@ -143,7 +115,7 @@ BEGIN
   SET is_default = true
   WHERE id = $2 AND user_id = $1;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to schedule renewal reminder
 CREATE OR REPLACE FUNCTION schedule_renewal_reminder(
@@ -163,7 +135,7 @@ BEGIN
   
   RETURN reminder_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to create subscription renewal
 CREATE OR REPLACE FUNCTION create_subscription_renewal(
@@ -184,7 +156,7 @@ BEGIN
   
   RETURN renewal_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to log subscription status change
 CREATE OR REPLACE FUNCTION log_subscription_status_change(
@@ -206,7 +178,7 @@ BEGIN
   
   RETURN history_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Trigger to update updated_at
 CREATE OR REPLACE FUNCTION update_updated_at_column()
@@ -217,8 +189,10 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TRIGGER IF EXISTS payment_methods_updated_at ON payment_methods;
 CREATE TRIGGER payment_methods_updated_at BEFORE UPDATE ON payment_methods
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
+DROP TRIGGER IF EXISTS subscription_renewals_updated_at ON subscription_renewals;
 CREATE TRIGGER subscription_renewals_updated_at BEFORE UPDATE ON subscription_renewals
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();

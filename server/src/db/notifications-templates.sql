@@ -60,29 +60,15 @@ CREATE INDEX IF NOT EXISTS dashboard_notifications_user_idx ON dashboard_notific
 CREATE INDEX IF NOT EXISTS dashboard_notifications_read_idx ON dashboard_notifications(user_id, is_read);
 CREATE INDEX IF NOT EXISTS dashboard_notifications_created_idx ON dashboard_notifications(user_id, created_at DESC);
 
--- RLS Policies
 ALTER TABLE notification_templates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notification_history ENABLE ROW LEVEL SECURITY;
 ALTER TABLE dashboard_notifications ENABLE ROW LEVEL SECURITY;
 
 -- Notification Templates: Super Admin can manage
-CREATE POLICY notification_templates_admin_access ON notification_templates
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
 
 -- Notification History: Users can see their own history, Super Admin can see all
-CREATE POLICY notification_history_user_isolation ON notification_history
-  FOR SELECT USING (user_id = current_user_id());
-
-CREATE POLICY notification_history_admin_access ON notification_history
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
 
 -- Dashboard Notifications: Users can only see their own
-CREATE POLICY dashboard_notifications_user_isolation ON dashboard_notifications
-  FOR ALL USING (user_id = current_user_id());
 
 -- Functions
 
@@ -135,7 +121,7 @@ BEGIN
   
   RETURN history_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to create dashboard notification
 CREATE OR REPLACE FUNCTION create_dashboard_notification(
@@ -158,7 +144,7 @@ BEGIN
   
   RETURN notification_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to mark notification as read
 CREATE OR REPLACE FUNCTION mark_notification_read(p_notification_id UUID, p_user_id UUID)
@@ -168,7 +154,7 @@ BEGIN
   SET is_read = true
   WHERE id = p_notification_id AND user_id = p_user_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to mark all notifications as read for a user
 CREATE OR REPLACE FUNCTION mark_all_notifications_read(p_user_id UUID)
@@ -183,7 +169,7 @@ BEGIN
   
   RETURN updated_count;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to get unread notification count
 CREATE OR REPLACE FUNCTION get_unread_notification_count(p_user_id UUID)
@@ -197,9 +183,10 @@ BEGIN
   
   RETURN count;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Trigger to update updated_at
+DROP TRIGGER IF EXISTS notification_templates_updated_at ON notification_templates;
 CREATE TRIGGER notification_templates_updated_at BEFORE UPDATE ON notification_templates
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 

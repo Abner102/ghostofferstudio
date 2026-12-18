@@ -23,7 +23,7 @@ const authLimiter = rateLimit({
 });
 
 const registerSchema = z
-  .object({ fullName, email, whatsapp, password, confirmPassword: z.string() })
+  .object({ fullName, email, whatsapp, password, confirmPassword: z.string(), referral:z.string().uuid().optional() })
   .refine((d) => d.password === d.confirmPassword, { message: 'Passwords do not match', path: ['confirmPassword'] });
 
 router.post('/register', authLimiter, ah(async (req, res) => {
@@ -47,6 +47,10 @@ router.post('/register', authLimiter, ah(async (req, res) => {
         [rows[0].id, program.id],
       );
     }
+    if(data.referral)await client.query(`UPDATE affiliate_referrals r SET referred_user_id=$2,registration_timestamp=now(),status='registered'
+      FROM affiliates a JOIN users u ON u.id=a.user_id
+      WHERE r.id=$1 AND r.affiliate_id=a.id AND a.status='approved' AND u.is_active AND u.id<>$2 AND lower(u.email)<>lower($3)
+      AND r.referred_user_id IS NULL AND r.click_timestamp>now()-interval '30 days'`,[data.referral,rows[0].id,data.email]);
     return rows[0].id;
   });
 

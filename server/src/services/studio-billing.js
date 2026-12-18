@@ -189,6 +189,7 @@ export async function reverseStudio(reference, status) {
     if (!bill) return;
     await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [bill.user_id]);
     await c.query('UPDATE studio_passes SET stopped_at=now() WHERE reference=$1', [reference]);
+    await c.query(`UPDATE affiliate_commissions SET status=CASE WHEN paid_at IS NULL THEN 'reversed' ELSE 'recovery_required' END WHERE reference=$1`,[reference]);
     await c.query(
       `INSERT INTO studio_ledger(entry,user_id,amount,valid_from,reason)
       SELECT 'reverse:'||entry,user_id,-amount,valid_from,$2 FROM studio_ledger WHERE entry=$1 ON CONFLICT DO NOTHING`,
@@ -270,6 +271,16 @@ export async function verifyStudio(reference, user) {
       reference,
       String(tx.id),
     ]);
+    if(plan.kind==='workspace'){
+      await client.query(`INSERT INTO affiliate_commissions(affiliate_id,referral_id,user_id,eligible_product_type,plan_code,reference,purchase_amount,commission_rate,commission_amount,currency,eligible_at,minimum)
+      SELECT a.id,r.id,$1,'workspace',$2,$3,$4::bigint,f.rate/100.0,floor($4::bigint::numeric*f.rate/10000),$5,now()+f.hold_days*interval '1 day',f.minimum
+      FROM affiliate_referrals r JOIN affiliates a ON a.id=r.affiliate_id JOIN users u ON u.id=a.user_id
+      JOIN affiliate_rules f ON f.code=$2 JOIN affiliate_acceptance ac ON ac.affiliate_id=a.id AND ac.version=(SELECT version FROM affiliate_terms ORDER BY created_at DESC LIMIT 1)
+      WHERE r.referred_user_id=$1 AND a.user_id<>$1 AND u.is_active AND a.status='approved' AND a.verified_at IS NOT NULL
+      AND f.rate>0 AND floor($4::bigint::numeric*f.rate/10000)>0
+      AND (f.recurring OR NOT EXISTS(SELECT FROM studio_invoices i WHERE i.user_id=$1 AND i.status='paid' AND i.reference<>$3 AND i.plan->>'code'=$2))
+      ON CONFLICT(reference) DO NOTHING`,[owner,plan.code,reference,bill.amount,tx.currency]);
+    }
     return { paid: true, status: 'paid' };
   });
 }

@@ -1,3 +1,4 @@
+import {customerPlatform} from './platform.js';
 import {studio} from './studio.js';
 import commandCentre from './command-centre.js';
 import { memberYoutube } from './youtube-live.js';
@@ -41,6 +42,7 @@ router.use(ah(async (req, _res, next) => {
 router.use('/youtube-live',memberYoutube);
 router.use('/command',commandCentre);
 router.use('/studio',studio);
+router.use('/platform',customerPlatform);
 async function ensureEnrolled(userId, programId) {
   await query(
     'INSERT INTO program_enrollments (user_id, program_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',

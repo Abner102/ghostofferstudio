@@ -1,7 +1,8 @@
-// In development the API runs on its own port. In a production build with no VITE_API_URL, the API serves
-// this site itself, so requests go to the same address ('' = same origin).
-export const API_URL = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:4000' : '')).replace(/\/$/, '');
-
+// Never point a hosted Studio browser at a developer machine.
+const configured=(import.meta.env.VITE_API_URL||'').trim().replace(/\/+$/,'');
+const productionSite=['ghostofferstudio.com','www.ghostofferstudio.com'].includes(window.location.hostname);
+export const API_URL=productionSite&&(!configured||/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(configured))
+  ?'https://api.ghostofferstudio.com':configured||(import.meta.env.DEV?'http://localhost:4000':'');
 const TOKEN_KEY = 'gop_token';
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
 export const setToken = (t) => {
@@ -44,6 +45,7 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
     }
     throw new ApiError(res.status, data?.error || `Request failed (${res.status})`, data?.details);
   }
+  if (res.status !== 204 && data === null) throw new ApiError(502,'Invalid API response. Check the API origin.');
   return data;
 }
 

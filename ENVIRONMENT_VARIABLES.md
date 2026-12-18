@@ -1,5 +1,13 @@
 # ENVIRONMENT_VARIABLES.md - Complete Environment Variables Documentation
 
+## Workspace release configuration
+
+Configure secrets in the Render environment. The required provider credentials for the three hosted plans are `STUDIO_OPENROUTER_KEY` for Basic and Pro, and `STUDIO_ANTHROPIC_KEY` for Premium. An absent key leaves the model unavailable. `BASIC_MODEL_ID`, `PRO_MODEL_ID` and `PREMIUM_MODEL_ID` are optional first-migration defaults. Later changes use AI Model Management so a deployment preserves custom assignments. Model costs are editable estimates in micro USD per million tokens.
+
+`MCP_ISSUER_URL` and `PUBLIC_API_URL` should identify the public API origin. The issuer is normalized to the origin. `SCHEDULER_ENABLED` and `SCHEDULER_INTERVAL_MS` control background processing. Leave `AUTO_MIGRATE` enabled unless a deployment runs migrations separately. Keep encryption keys stable across releases.
+
+Vercel uses `VITE_API_URL` and optionally `VITE_ONESIGNAL_APP_ID`. Build and health revision markers use the host-supplied `VERCEL_GIT_COMMIT_SHA` and `RENDER_GIT_COMMIT`. Keep private settings out of Vite. See the tracked environment examples for the complete variable names and public URLs. The optional `NAV_TEST` flag exercises the two sidebars in local browser tests.
+
 ## OVERVIEW
 
 This document lists all environment variables used by Ghost Offers Studio. Values are not included for security reasons. Use the `.env.example` file as a template for configuration.

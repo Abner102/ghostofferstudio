@@ -67,14 +67,38 @@ export const config = {
     providerApiKey: process.env.AI_PROVIDER_API_KEY || '',
     providerModel: process.env.AI_PROVIDER_MODEL || '',
     credentialEncryptionKey: process.env.AI_CREDENTIAL_ENCRYPTION_KEY || '',
-    maxOutputTokens: Math.max(128, Math.min(16000, Number(process.env.AI_MAX_OUTPUT_TOKENS || 2000))),
+    maxOutputTokens: Math.max(128, Math.min(16000, Number(process.env.AI_MAX_OUTPUT_TOKENS || 4000))),
     timeoutMs: Math.max(5000, Number(process.env.AI_TIMEOUT_MS || 90000)),
     maxConcurrentJobs: Math.max(1, Math.min(8, Number(process.env.AI_MAX_CONCURRENT_JOBS || 2))),
     inputCostPerMillionMicrousd: Math.max(0, Number(process.env.AI_INPUT_COST_PER_MILLION_MICROUSD || 0)),
     outputCostPerMillionMicrousd: Math.max(0, Number(process.env.AI_OUTPUT_COST_PER_MILLION_MICROUSD || 0)),
+    // Three-tier model gateway configuration
+    providers: {
+      openrouter: {
+        apiKey: process.env.STUDIO_OPENROUTER_KEY || '',
+      },
+      anthropic: {
+        apiKey: process.env.STUDIO_ANTHROPIC_KEY || '',
+      },
+    },
+    // Model assignments by tier
+    models: {
+      basic: {
+        provider: 'openrouter',
+        modelId: process.env.BASIC_MODEL_ID || 'qwen/qwen3-235b-a22b-2507',
+      },
+      pro: {
+        provider: 'openrouter',
+        modelId: process.env.PRO_MODEL_ID || 'deepseek/deepseek-v3.2',
+      },
+      premium: {
+        provider: 'anthropic',
+        modelId: process.env.PREMIUM_MODEL_ID || 'claude-sonnet-5-5',
+      },
+    },
   },
   mcp: {
-    issuerUrl: siteUrl(process.env.MCP_ISSUER_URL || process.env.PUBLIC_API_URL, 'http://localhost:4000'),
+    issuerUrl: new URL(siteUrl(process.env.MCP_ISSUER_URL || process.env.PUBLIC_API_URL, 'http://localhost:4000')).origin,
     tokenSecret: (() => {
       const secret = process.env.MCP_TOKEN_SECRET || (isProduction ? '' : process.env.JWT_SECRET) || '';
       if (!secret) throw new Error('MCP_TOKEN_SECRET is required in production (use a unique random value).');

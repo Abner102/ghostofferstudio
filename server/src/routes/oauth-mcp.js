@@ -224,7 +224,7 @@ async function handleMcp(req, res) {
   if (method === 'notifications/initialized' || method === 'notifications/cancelled') return res.status(202).end();
   let result;
   try {
-    if (method === 'initialize') result = { protocolVersion: version, capabilities: { tools: { listChanged: false },resources:{} }, serverInfo: { name: 'ghost-offers-studio', version: '1.0.0' }, instructions: 'Use list_available_agents and list_conversations. Send only the relevant user request. Poll get_task_results after submitting a job. Connections do not include model credits.' };
+    if (method === 'initialize') result = { protocolVersion: version, capabilities: { tools: { listChanged: false },resources:{} }, serverInfo: { name: 'ghost-offers-studio', version: '1.0.0' }, instructions: 'Use list_available_agents, get_agent_instructions and, with permission, get_agent_context. Use your own model for reasoning and drafting. Call run_agent only for Studio workflows and poll get_task_results. Send only relevant task data.' };
     else if (method === 'ping') result = {};
     else if(method==='resources/list'||method==='resources/read'){
       const invoke=(name,args)=>runTool(name,args,req.mcp.user_id,provider==='openai'?'chatgpt':provider,req.mcp.scope,req.mcp.id);

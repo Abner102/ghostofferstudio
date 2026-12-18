@@ -66,6 +66,15 @@ const AdminMessages = lazy(() => import('./pages/admin/AdminMessages'));
 const AdminFeatureCards = lazy(() => import('./pages/admin/AdminFeatureCards'));
 const AdminGhostAi = lazy(() => import('./pages/admin/AdminGhostAi'));
 const pick = (loader, name) => lazy(() => loader().then((m) => ({ default: m[name] })));
+const AdminModels=lazy(()=>import('./pages/admin/AdminModels'));
+const AdminBrainManagement=lazy(()=>import('./pages/admin/AdminBrainManagement'));
+const AdminMcpManagement=lazy(()=>import('./pages/admin/AdminMcpManagement'));
+const AdminPlugins=lazy(()=>import('./pages/admin/AdminPlugins'));
+const AdminFinance=lazy(()=>import('./pages/admin/AdminFinance'));
+const AdminCredits=lazy(()=>import('./pages/admin/AdminCredits'));
+const Automation=named(()=>import('./pages/Platform'),'Automation');
+const Affiliates=named(()=>import('./pages/Platform'),'Affiliates');
+const Infrastructure=named(()=>import('./pages/admin/PlatformKit'),'Infrastructure');
 const A = {
   Overview: pick(people, 'Overview'), Members: pick(people, 'Members'), Payments: pick(people, 'Payments'), Memberships: pick(people, 'Memberships'),
   Programs: pick(training, 'Programs'), ProgramEditor: pick(training, 'ProgramEditor'), Videos: pick(training, 'Videos'),
@@ -144,6 +153,8 @@ export default function App() {
           <Route path="library" element={<LibraryPage />} />
           <Route path="lessons" element={<VideoLessons />} />
           <Route path="features" element={<FeatureCatalogue title="All features" />} />
+          <Route path="ai/automation" element={<Automation/>}/>
+          <Route path="ai/affiliates" element={<Affiliates/>}/>
           <Route path="ai/:section" element={<CommandCentre/>}/>
           <Route path="agents" element={<AgentMarketplace />} />
           <Route path="api-tokens" element={<ApiTokens />} />
@@ -158,6 +169,15 @@ export default function App() {
 
         <Route path="/admin" element={<RequireAdmin><AdminLayout /></RequireAdmin>}>
           <Route index element={<A.Overview />} />
+          <Route path="models" element={<AdminModels/>}/>
+          <Route path="brains" element={<AdminBrainManagement/>}/>
+          <Route path="mcp" element={<AdminMcpManagement/>}/>
+          <Route path="plugins" element={<AdminPlugins/>}/>
+          <Route path="finance" element={<AdminFinance/>}/>
+          <Route path="credits" element={<AdminCredits/>}/>
+          <Route path="automation" element={<Automation admin/>}/>
+          <Route path="affiliates" element={<Affiliates admin/>}/>
+          <Route path="infrastructure" element={<Infrastructure/>}/>
           <Route path="members" element={<A.Members />} />
           <Route path="payments" element={<A.Payments />} />
           <Route path="memberships" element={<A.Memberships />} />

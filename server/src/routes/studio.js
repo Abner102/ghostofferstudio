@@ -3,8 +3,22 @@ import { z } from 'zod';
 import { query, withTransaction } from '../db/pool.js';
 import { ah, badRequest, parse, notFound, forbidden } from '../utils/http.js';
 import { audit } from '../services/audit.js';
-import { AI_PROVIDERS, invokeStudioModel, modelCredentials, enabledProviders } from '../services/ai-provider.js';
-import { storefront, checkout, verifyStudio, passFor, addSelection, refundStudio } from '../services/studio-billing.js';
+import {
+  workspaceModel,
+  AI_PROVIDERS,
+  invokeStudioModel,
+  modelCredentials,
+  enabledProviders,
+} from '../services/ai-provider.js';
+import {
+  mcpAgents,
+  storefront,
+  checkout,
+  verifyStudio,
+  passFor,
+  addSelection,
+  refundStudio,
+} from '../services/studio-billing.js';
 import { catalog, begin, finish, permissions, plugins } from '../services/studio-plugins.js';
 import { analyze, metrics } from '../services/studio-advisor.js';
 
@@ -42,7 +56,9 @@ studio.get(
   ah(async (req, res) => {
     const user = req.user.id;
     const info = await storefront(user);
+    const remote = await passFor(user, 'mcp');
     const enabled = await enabledProviders();
+    const assigned = await workspaceModel(info.passes.find((p) => p.active && p.kind === 'workspace'));
     const premium = info.passes.some((p) => p.active && p.kind === 'workspace' && p.plan.premium);
     const models = await rows('SELECT * FROM studio_models WHERE enabled ORDER BY priority,label');
     const agents = await rows(
@@ -70,6 +86,16 @@ studio.get(
     );
     res.json({
       ...info,
+      authorizedAgents: remote ? (await mcpAgents(user, remote)).map((a) => a.agent_id) : [],
+      assigned: assigned
+        ? {
+            id: assigned.id,
+            label: assigned.label,
+            provider: assigned.provider,
+            model: assigned.model,
+            ready: !!(assigned.enabled && enabled.includes(assigned.provider) && modelCredentials(assigned)),
+          }
+        : null,
       requests: await rows(
         'SELECT body,reply,status FROM studio_requests WHERE user_id=$1 ORDER BY created_at DESC LIMIT 30',
         [user],
@@ -79,12 +105,19 @@ studio.get(
       invoices,
       usage,
       ledger,
-      models: models
-        .filter((m) => enabled.includes(m.provider) && modelCredentials(m) && (!m.premium || premium))
-        .map(({ id, label, provider }) => ({ id, label, provider })),
-      plugins: (await catalog())
-        .filter((p) => p.enabled)
-        .map(({ name, provider, operation, hint, configured }) => ({ name, provider, operation, hint, configured })),
+      models: assigned
+        ? []
+        : models
+            .filter((m) => enabled.includes(m.provider) && modelCredentials(m) && (!m.premium || premium))
+            .map(({ id, label, provider }) => ({ id, label, provider })),
+      plugins: (await catalog()).map(({ name, provider, operation, hint, configured, enabled }) => ({
+        name,
+        provider,
+        operation,
+        hint,
+        configured,
+        enabled,
+      })),
     });
   }),
 );
@@ -245,6 +278,7 @@ const plan = z.object({
   storage_cost: count,
 });
 post(adminStudio, '/plan', plan, async (d) => {
+  d.backend_model = false;
   if (d.enabled && !d.price) throw badRequest('Set a price before enabling sales.');
   if (d.kind !== 'mcp' && !d.tokens) throw badRequest('Enter a token allocation.');
   if (d.kind === 'mcp') d.tokens = 0;
@@ -298,12 +332,23 @@ post(
     enabled: z.boolean(),
   }),
   async (d) => {
+    if (
+      d.id &&
+      (
+        await rows('SELECT 1 FROM studio_tier_models WHERE model_id=$1 AND NOT tier_model_valid(code,$2,$3)', [
+          d.id,
+          d.provider,
+          d.model,
+        ])
+      ).length
+    )
+      throw badRequest('Keep the assigned provider and model family.');
     if (d.enabled && !modelCredentials(d))
       throw badRequest('Configure provider credentials or the server endpoint first.');
     const args = [d.label, d.provider, d.model, d.priority, d.input_cost, d.output_cost, d.rpm, d.premium, d.enabled];
     return d.id
       ? one(
-          'UPDATE studio_models SET label=$1,provider=$2,model=$3,priority=$4,input_cost=$5,output_cost=$6,rpm=$7,premium=$8,enabled=$9 WHERE id=$10 RETURNING id',
+          'UPDATE studio_models SET label=$1,provider=$2,model=$3,priority=$4,input_cost=$5,output_cost=$6,rpm=$7,premium=$8,enabled=$9,healthy=null,checked_at=null WHERE id=$10 RETURNING id',
           [...args, d.id],
         )
       : one(
@@ -322,6 +367,38 @@ post(adminStudio, '/health', z.object({ id }), async (d) => {
   await query('UPDATE studio_models SET healthy=$2,checked_at=now() WHERE id=$1', [d.id, healthy]);
   return { healthy };
 });
+// Testing incurs provider usage and requires an explicit action.
+adminStudio.post(
+  '/models/health',
+  ah(async (req, res) => {
+    const enabled = await enabledProviders();
+    const models = await rows('SELECT * FROM studio_models WHERE enabled ORDER BY priority,label');
+    const results = [];
+    for (const model of models) {
+      if (!enabled.includes(model.provider) || !modelCredentials(model)) {
+        results.push({
+          id: model.id,
+          label: model.label,
+          provider: model.provider,
+          healthy: null,
+          error: 'Provider disabled or not configured',
+        });
+        continue;
+      }
+      let healthy = false;
+      let error = null;
+      try {
+        await invokeStudioModel(model, 'Health check', 'Reply OK', null, 12);
+        healthy = true;
+      } catch (e) {
+        error = e.message;
+      }
+      results.push({ id: model.id, label: model.label, provider: model.provider, model: model.model, healthy, error });
+      await query('UPDATE studio_models SET healthy=$2,checked_at=now() WHERE id=$1', [model.id, healthy]);
+    }
+    res.json({ results });
+  }),
+);
 post(
   adminStudio,
   '/agent',

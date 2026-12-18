@@ -74,10 +74,10 @@ async function validateAnswers(agentId, userId, client) {
   return answers;
 }
 
-export async function enqueueAgentExecution({ userId, agentId, source, task, connectionId=null, useBrain=true, conversation_id=null, idempotency_key=null, parameters={}, context="" }) {
+export async function enqueueAgentExecution({ userId, agentId, source, task, connectionId=null, useBrain=true, conversation_id=null, idempotency_key=null, parameters={}, context="" },transaction=withTransaction) {
   const cleanTask = String(task || '').trim();
   if (!cleanTask || cleanTask.length > 12000) throw badRequest('Enter an instruction up to 12,000 characters.');
-  return withTransaction(async (client) => {
+  return transaction(async (client) => {
     const { rows: agentRows } = await client.query('SELECT id, status, usage_limit, live_version FROM ai_agents WHERE id = $1 FOR SHARE', [agentId]);
     const agent = agentRows[0];
     if (!agent || agent.status !== 'published') throw notFound('Agent not found.');

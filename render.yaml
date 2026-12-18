@@ -30,6 +30,10 @@ services:
         sync: false
       - key: PAYSTACK_PUBLIC_KEY
         sync: false
+      - key: STUDIO_OPENROUTER_KEY
+        sync: false
+      - key: STUDIO_ANTHROPIC_KEY
+        sync: false
       - key: AI_PROVIDER_BASE_URL
         value: https://api.openai.com/v1
       - key: AI_PROVIDER_TYPE

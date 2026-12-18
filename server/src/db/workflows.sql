@@ -89,50 +89,20 @@ CREATE INDEX IF NOT EXISTS workflow_step_executions_execution_idx ON workflow_st
 CREATE INDEX IF NOT EXISTS workflow_step_executions_step_idx ON workflow_step_executions(workflow_step_id);
 CREATE INDEX IF NOT EXISTS workflow_step_executions_status_idx ON workflow_step_executions(status);
 
--- RLS Policies
 ALTER TABLE workflows ENABLE ROW LEVEL SECURITY;
 ALTER TABLE workflow_executions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE workflow_steps ENABLE ROW LEVEL SECURITY;
 ALTER TABLE workflow_step_executions ENABLE ROW LEVEL SECURITY;
 
 -- Workflows: Users can only see their own workflows
-CREATE POLICY workflows_user_isolation ON workflows
-  FOR ALL USING (user_id = current_user_id());
 
 -- Workflow Executions: Users can only see their own executions
-CREATE POLICY workflow_executions_user_isolation ON workflow_executions
-  FOR ALL USING (user_id = current_user_id());
 
 -- Workflow Steps: Users can only see steps for their own workflows
-CREATE POLICY workflow_steps_user_isolation ON workflow_steps
-  FOR ALL USING (workflow_id IN (SELECT id FROM workflows WHERE user_id = current_user_id()));
 
 -- Workflow Step Executions: Users can only see executions for their own workflows
-CREATE POLICY workflow_step_executions_user_isolation ON workflow_step_executions
-  FOR ALL USING (workflow_execution_id IN (
-    SELECT id FROM workflow_executions WHERE user_id = current_user_id()
-  ));
 
 -- Super Admin can access all records
-CREATE POLICY workflows_admin_access ON workflows
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
-
-CREATE POLICY workflow_executions_admin_access ON workflow_executions
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
-
-CREATE POLICY workflow_steps_admin_access ON workflow_steps
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
-
-CREATE POLICY workflow_step_executions_admin_access ON workflow_step_executions
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
 
 -- Functions
 
@@ -184,7 +154,7 @@ BEGIN
   
   RETURN workflow_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to add workflow step
 CREATE OR REPLACE FUNCTION add_workflow_step(
@@ -205,7 +175,7 @@ BEGIN
   
   RETURN step_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to trigger workflow execution
 CREATE OR REPLACE FUNCTION trigger_workflow_execution(
@@ -239,7 +209,7 @@ BEGIN
   
   RETURN execution_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to complete workflow execution
 CREATE OR REPLACE FUNCTION complete_workflow_execution(
@@ -289,7 +259,7 @@ BEGIN
     WHERE id = workflow_id;
   END IF;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to enable/disable workflow
 CREATE OR REPLACE FUNCTION set_workflow_status(p_workflow_id UUID, p_enabled BOOLEAN)
@@ -300,7 +270,7 @@ BEGIN
       updated_at = NOW()
   WHERE id = p_workflow_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to archive workflow
 CREATE OR REPLACE FUNCTION archive_workflow(p_workflow_id UUID)
@@ -312,8 +282,9 @@ BEGIN
       updated_at = NOW()
   WHERE id = p_workflow_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Triggers to update updated_at
+DROP TRIGGER IF EXISTS workflows_updated_at ON workflows;
 CREATE TRIGGER workflows_updated_at BEFORE UPDATE ON workflows
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();

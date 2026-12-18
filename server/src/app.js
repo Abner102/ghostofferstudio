@@ -1,3 +1,4 @@
+import {visit,affiliates,manageAffiliates} from './routes/affiliates.js';
 import {operations} from './routes/main-admin.js';
 import { scopes as mcpScopes } from './services/brain-tools.js';
 import { requireAuth,requireSuperAdmin } from './middleware/auth.js';
@@ -89,7 +90,7 @@ export function createApp() {
   app.get('/api/health', async (_req, res) => {
     try {
       await query('SELECT 1');
-      res.json({ ok: true, database: 'up', time: new Date().toISOString() });
+      res.json({ ok: true, database: 'up', revision: process.env.RENDER_GIT_COMMIT || null, time: new Date().toISOString() });
     } catch {
       res.status(503).json({ ok: false, database: 'down' });
     }
@@ -108,6 +109,9 @@ export function createApp() {
     }
   });
 
+  app.post('/api/referrals',rateLimit({windowMs:60000,limit:30}),visit);
+  app.use('/api/admin/affiliates',requireAuth,requireSuperAdmin,manageAffiliates);
+  app.use('/api/member/affiliates',requireAuth,affiliates);
   app.use('/api/auth', authRoutes);
   app.use('/api/oauth', oauthMcpRoutes);
   app.use('/api/mcp', oauthMcpRoutes);

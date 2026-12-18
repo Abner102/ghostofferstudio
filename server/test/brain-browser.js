@@ -155,7 +155,7 @@ export async function checkBrowser(base, admin, member, email, staff) {
           await page.getByText('AI Business Command Centre').first().waitFor();
         } else {
           await page.getByText('Business Brain & conversations').click();
-          await page.getByText('My Business Brain').waitFor();
+          await page.getByRole('heading', { name: 'My Business Brain', exact: true }).waitFor();
           await page.getByRole('button', { name: 'Conversations', exact: true }).click();
           const select = page.locator('select').filter({ has: page.locator('option', { hasText: 'brief oranges' }) });
           await select.selectOption({ label: 'brief oranges' });
@@ -175,7 +175,7 @@ export async function checkBrowser(base, admin, member, email, staff) {
             ['security', 'Active sessions'],
           ]) {
             await page.goto(base + '/dashboard/ai/' + section);
-            await page.getByText(marker, { exact: true }).first().waitFor();
+            await page.locator('main').getByText(marker, { exact: true }).first().waitFor();
             assert.ok(
               await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
               section + ' overflows',

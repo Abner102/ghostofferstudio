@@ -107,9 +107,29 @@ function Totals({ data: d }) {
   );
 }
 
-function AccessSummary() {
-  const { data } = useRecords('/member/studio', 30000);
-  return data ? <Summary data={data} /> : null;
+function AccessSummary({ showAgents = false }) {
+  const resource = useRecords('/member/studio', 30000);
+  const data = resource.data;
+  if (!data) return <Waiting resource={resource} />;
+  return (
+    <>
+      <Summary data={data} />
+      {showAgents && (
+        <div className="space-y-2 text-sm">
+          <p>
+            Authorized MCP agents ·{' '}
+            {data.agents
+              .filter((a) => data.authorizedAgents.includes(a.agent_id))
+              .map((a) => a.name)
+              .join(', ') || 'None'}
+          </p>
+          <Link className={button} to={root + 'workspace'}>
+            Manage agent permissions
+          </Link>
+        </div>
+      )}
+    </>
+  );
 }
 export function CommandOverview() {
   const { user } = useAuth();
@@ -154,6 +174,12 @@ export function CommandOverview() {
 }
 
 function AgentCards({ data }) {
+  const [assigned, setAssigned] = useState(null);
+  useEffect(() => {
+    api('/member/studio')
+      .then((d) => setAssigned(d.assigned))
+      .catch(() => {});
+  }, []);
   const [q, search] = useState(''),
     [open, show] = useState('');
   const agents = data.agents.filter((a) =>
@@ -218,6 +244,11 @@ function AgentCards({ data }) {
             </div>
             {open === a.agent_id && (
               <div className="space-y-2 rounded-xl bg-slate-900 p-4 text-sm text-white">
+                {assigned && (
+                  <p>
+                    Workspace · {assigned.label} · {assigned.model} via {assigned.provider}
+                  </p>
+                )}
                 <p className="font-semibold">Agent Brain · Read only</p>
                 <p>{a.description}</p>
                 <p>
@@ -446,7 +477,7 @@ function Connections({ data }) {
           ))}
         </div>
         <h2 className="font-bold">Connect {name}</h2>
-        <AccessSummary />
+        <AccessSummary showAgents />
         <p className="text-sm">
           An active Ghost Offers MCP plan and an eligible external account are required. Website token credits are
           separate.
@@ -475,9 +506,7 @@ function Connections({ data }) {
             <Copy size={15} /> Copy
           </button>
         </div>
-        <p className="break-words text-sm">
-          Access · {data.integration} · {data.agents.map((a) => a.name).join(', ') || 'No eligible agents'}
-        </p>
+        <p className="break-words text-sm">Account · {data.account}</p>
         <p className="text-xs text-slate-500">
           Your permissions apply to eligible agents on this account. To reconnect, remove the connection and authorize
           again from your client.

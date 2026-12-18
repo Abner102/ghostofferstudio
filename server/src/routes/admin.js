@@ -1,3 +1,4 @@
+import {ownerPlatform} from './platform.js';
 import {ownerTeam} from './main-admin.js';
 import {adminStudio} from './studio.js';
 import { adminYoutube } from './youtube-live.js';
@@ -35,6 +36,7 @@ const router = Router();
 // Every admin route requires a logged-in Super Admin. Checked on the server for every request.
 router.use(requireAuth, requireSuperAdmin);
 router.use('/team',ownerTeam);
+router.use('/platform',ownerPlatform);
 // Any successful admin change may affect the public website, so its short-lived cache is cleared.
 router.use((req, res, next) => {
   if (req.method !== 'GET') res.on('finish', () => { if (res.statusCode < 400) invalidateSiteCache(); });

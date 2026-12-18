@@ -4,9 +4,12 @@ import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { zipSync, strToU8 } from 'fflate';
 
+const port = process.env.NAV_TEST === '1' ? 54332 : 54333;
 Object.assign(process.env, {
   NODE_ENV: 'test',
-  DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:54331/postgres',
+  API_RATE_LIMIT: '5000',
+  AUTH_RATE_LIMIT: '80',
+  DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:' + port + '/postgres',
   DATABASE_POOL_MAX: '1',
   DATABASE_SSL: 'false',
   JWT_SECRET: randomBytes(48).toString('hex'),
@@ -27,7 +30,7 @@ const { indexDocument } = await import('../src/services/business-brain.js');
 const { runAgentWorkerTick } = await import('../src/services/agent-engine.js');
 const { scopes } = await import('../src/services/brain-tools.js');
 const db = await PGlite.create();
-const socket = new PGLiteSocketServer({ db, port: 54331, host: '127.0.0.1' });
+const socket = new PGLiteSocketServer({ db, port, host: '127.0.0.1' });
 await socket.start();
 let server, base;
 async function start() {
@@ -108,6 +111,7 @@ try {
   const admin = await user('admin', 'super_admin'),
     alice = await user('alice'),
     bob = await user('bob');
+  if (process.env.NAV_TEST === '1') await (await import('./navigation.js')).navigation(base, admin.token, alice.token);
   const manage = (path, ...args) => call(admin.token, '/api/admin/ghost-ai/brain/' + path, ...args);
   const upload = (bundle, status = 201) =>
     manage('import', { files: [{ path: 'bundle.zip', data: zip(bundle) }] }, status);
@@ -259,6 +263,7 @@ try {
   });
   if (process.env.BRAIN_BROWSER === '1')
     await (await import('./brain-browser.js')).checkBrowser(base, admin.token, alice.token, alice.email);
+  await (await import('./platform.js')).testPlatform({ query, call, admin, alice, bob, agent_id, other });
   await claude('delete_business_document', { document_id: doc.id });
   assert.deepEqual((await claude('search_business_knowledge', { query: 'oranges' })).items, []);
   await query("UPDATE ai_agent_subscriptions SET current_period_end=now()-interval '1 day' WHERE user_id=$1", [

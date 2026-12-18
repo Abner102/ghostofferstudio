@@ -26,24 +26,19 @@ CREATE INDEX IF NOT EXISTS customer_api_tokens_expiry_idx ON customer_api_tokens
 ALTER TABLE customer_api_tokens ENABLE ROW LEVEL SECURITY;
 
 -- Policy: Customers can only view their own tokens
-CREATE POLICY customer_own_tokens_read ON customer_api_tokens
-  FOR SELECT USING (customer_id = current_setting('app.current_user_id', true)::uuid);
+
 
 -- Policy: Customers can insert their own tokens
-CREATE POLICY customer_own_tokens_insert ON customer_api_tokens
-  FOR INSERT WITH CHECK (customer_id = current_setting('app.current_user_id', true)::uuid);
+
 
 -- Policy: Customers can update their own active tokens
-CREATE POLICY customer_own_tokens_update ON customer_api_tokens
-  FOR UPDATE USING (customer_id = current_setting('app.current_user_id', true)::uuid);
+
 
 -- Policy: Customers can delete their own tokens
-CREATE POLICY customer_own_tokens_delete ON customer_api_tokens
-  FOR DELETE USING (customer_id = current_setting('app.current_user_id', true)::uuid);
+
 
 -- Super Admin can view all tokens
-CREATE POLICY admin_all_tokens_read ON customer_api_tokens
-  FOR SELECT TO super_admin USING (true);
+
 
 -- Function to mark expired tokens
 CREATE OR REPLACE FUNCTION mark_expired_tokens()

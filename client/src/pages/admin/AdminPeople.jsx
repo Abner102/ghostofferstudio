@@ -1,3 +1,4 @@
+import {Highlights} from './PlatformKit';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -59,10 +60,11 @@ export function Overview() {
 
   return (
     <div className="stagger space-y-8">
-      <AdminTitle title="Dashboard" subtitle="Live figures from the database." actions={<button className="btn btn-outline btn-sm" onClick={reload}><RefreshCw className="h-4 w-4" /> Refresh</button>} />
+      <AdminTitle title="Command Centre" subtitle="Customer activity, agent operations and membership revenue." actions={<button className="btn btn-outline btn-sm" onClick={reload}><RefreshCw className="h-4 w-4" /> Refresh</button>} />
+      <Highlights/>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi icon={Users} label={`Registered members (${s.members.last7} this week)`} value={s.members.total} to="/admin/members" />
-        <Kpi icon={Wallet} label="Revenue from verified payments" value={naira(s.revenue.total)} tone="green" to="/admin/payments" />
+        <Kpi icon={Wallet} label="Verified membership revenue" value={naira(s.revenue.total)} tone="green" to="/admin/payments" />
         <Kpi icon={Crown} label="VIP members" value={s.tiers.vip} tone="gold" to="/admin/members?tier=vip" />
         <Kpi icon={Gem} label="VVIP members" value={s.tiers.vvip} tone="slate" to="/admin/memberships" />
       </div>

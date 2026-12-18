@@ -1,5 +1,11 @@
 # CHANGELOG.md - Development Milestones and Changes
 
+## Studio dashboard expansion
+
+- Repaired startup and build failures in the model, token and subscription code. Made extension migrations repeatable and kept private tables behind the API.
+- Integrated the 20 Super Admin areas and customer navigation, Workspace model assignments, authenticated usage reports, scheduled tasks and affiliate workflows.
+- Added regression tests for role boundaries, provider routing, billing, navigation and responsive layouts. Added non-secret deployment revision markers.
+
 ## OVERVIEW
 
 This changelog documents significant development milestones, feature additions, bug fixes, and changes to the Ghost Offers Studio platform.

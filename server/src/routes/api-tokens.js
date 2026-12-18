@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { ah, badRequest, parse, uuid } from '../utils/http.js';
-import { requireAuth } from '../middleware/auth.js';
+import { ah, badRequest, parse } from '../utils/http.js';
+import {uuid} from '../utils/validators.js';
+import { requireAuth,requireSuperAdmin } from '../middleware/auth.js';
 import {
   createToken,
   listTokens,
@@ -60,19 +61,17 @@ export async function requireApiToken(req, res, next) {
 
   const token = authHeader.substring(7); // Remove 'Bearer ' prefix
   
-  // We need to check against all token hashes - this is less efficient but necessary
-  // In production, consider adding an index on token_hash for faster lookups
   const { rows } = await import('../db/pool.js').then(m => m.query(
     `SELECT customer_id, permissions, authorized_resources, token_hash
      FROM customer_api_tokens
-     WHERE status = 'active' AND (expires_at IS NULL OR expires_at > now())`
+     WHERE status = 'active' AND token_prefix=$1 AND EXISTS(SELECT 1 FROM users WHERE id=customer_id AND is_active) AND (expires_at IS NULL OR expires_at > now())`,[token.slice(0,8)]
   ));
   
   let tokenData = null;
   let matchedHash = null;
   
   for (const row of rows) {
-    const isValid = await import('./api-tokens.js').then(m => m.verifyToken(token, row.token_hash));
+    const isValid = await import('../services/api-tokens.js').then(m => m.verifyToken(token, row.token_hash));
     if (isValid) {
       tokenData = {
         customer_id: row.customer_id,
@@ -129,7 +128,7 @@ export function requireResourceAuthorization(resourceType) {
 }
 
 // Admin endpoint to mark expired tokens (called by scheduler)
-router.post('/admin/mark-expired', ah(async (req, res) => {
+router.post('/admin/mark-expired', requireAuth,requireSuperAdmin, ah(async (req, res) => {
   await markExpiredTokens();
   res.json({ success: true });
 }));

@@ -1,3 +1,4 @@
+import {dispatchScheduledTasks} from './automation.js';
 import {analyze} from './studio-advisor.js';
 import { syncYoutube } from './youtube-live.js';
 import { config } from '../config.js';
@@ -80,9 +81,10 @@ export async function runSchedulerTick() {
   const announcements = await processAnnouncements();
   const announcementPushes = await processAnnouncementPushes().catch((err) => { console.error('[push] announcements', err.message); return 0; });
   const campaigns = await processCampaigns();
+  const automated=await dispatchScheduledTasks().catch(e=>{console.error('[automation] dispatch failed',e.code);return 0;});
   const renewalCheck = await checkUpcomingRenewals().catch((err) => { console.error('[renewal] check failed', err.message); return 0; });
   const renewalProcess = await processPendingReminders().catch((err) => { console.error('[renewal] process failed', err.message); return 0; });
-  return { reminders, ...due, content, announcements, announcementPushes, campaigns, renewalCheck, renewalProcess };
+  return { automated, reminders, ...due, content, announcements, announcementPushes, campaigns, renewalCheck, renewalProcess };
 }
 
 let timer = null;

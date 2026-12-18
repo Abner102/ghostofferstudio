@@ -184,7 +184,7 @@ function Plan({ data, initial, act, busy }) {
                 'request_limit',
                 'rpm',
                 'premium',
-                'backend_model',
+
                 'storage_cost',
                 'tool_cost',
                 'request_cost',
@@ -250,8 +250,9 @@ function Model({ data, initial, act, busy }) {
       }}
     >
       <p className="text-sm">
-        Use the exact installed model ID. For Qwen, DeepSeek, Llama or Mistral select your configured Ollama or
-        compatible server. The lowest priority number runs first. Provider credentials stay on the server.
+        Use AI Model Management to assign a model to Basic, Pro or Premium. Enter the exact model ID. For Qwen,
+        DeepSeek, Llama or Mistral select your configured Ollama or compatible server. The lowest priority number runs
+        first. Provider credentials stay on the server.
       </p>
       <Fields
         form={m}
@@ -520,7 +521,10 @@ export default function AdminStudio() {
     t = data.metrics.totals;
   return (
     <section className="min-w-0 space-y-4">
-      <AdminTitle title="Agent Plans & Subscriptions" subtitle="Manage access, model costs and service performance." />
+      <AdminTitle
+        title={tab === 'ideas' ? 'AI Intelligence Assistant' : tab === 'plans' ? 'Subscription Management' : tabs[tab]}
+        subtitle="Manage access, model costs and service performance."
+      />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           ['Active accounts', t.customers],

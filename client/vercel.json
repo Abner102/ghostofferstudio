@@ -1,7 +1,7 @@
 {
   "rewrites": [
     {
-      "source": "/((?!assets/).*)",
+      "source": "/((?!assets/|push/|manifest.webmanifest|sw.js).*)",
       "destination": "/index.html"
     }
   ],

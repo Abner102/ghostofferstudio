@@ -111,12 +111,12 @@ export async function markExpiredTokens() {
   await query('SELECT mark_expired_tokens()');
 }
 
-export async function hasPermission(tokenData, requiredPermission) {
+export function hasPermission(tokenData, requiredPermission) {
   if (!tokenData || !tokenData.permissions) return false;
   return tokenData.permissions.includes(requiredPermission);
 }
 
-export async function isResourceAuthorized(tokenData, resourceType, resourceId) {
+export function isResourceAuthorized(tokenData, resourceType, resourceId) {
   if (!tokenData || !tokenData.authorized_resources) return false;
   const resources = tokenData.authorized_resources[resourceType];
   if (!resources) return false;

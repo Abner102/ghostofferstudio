@@ -113,48 +113,20 @@ CREATE INDEX IF NOT EXISTS affiliate_withdrawals_affiliate_idx ON affiliate_with
 CREATE INDEX IF NOT EXISTS affiliate_withdrawals_status_idx ON affiliate_withdrawals(status);
 CREATE INDEX IF NOT EXISTS affiliate_withdrawals_created_idx ON affiliate_withdrawals(created_at DESC);
 
--- RLS Policies
 ALTER TABLE affiliates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE affiliate_referrals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE affiliate_commissions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE affiliate_withdrawals ENABLE ROW LEVEL SECURITY;
 
 -- Affiliates: Users can see their own affiliate record
-CREATE POLICY affiliates_user_isolation ON affiliates
-  FOR SELECT USING (user_id = current_user_id());
 
 -- Affiliate Referrals: Users can see their own referrals
-CREATE POLICY affiliate_referrals_user_isolation ON affiliate_referrals
-  FOR SELECT USING (affiliate_id IN (SELECT id FROM affiliates WHERE user_id = current_user_id()));
 
 -- Affiliate Commissions: Users can see their own commissions
-CREATE POLICY affiliate_commissions_user_isolation ON affiliate_commissions
-  FOR SELECT USING (affiliate_id IN (SELECT id FROM affiliates WHERE user_id = current_user_id()));
 
 -- Affiliate Withdrawals: Users can see their own withdrawals
-CREATE POLICY affiliate_withdrawals_user_isolation ON affiliate_withdrawals
-  FOR SELECT USING (affiliate_id IN (SELECT id FROM affiliates WHERE user_id = current_user_id()));
 
 -- Super Admin can access all records
-CREATE POLICY affiliates_admin_access ON affiliates
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
-
-CREATE POLICY affiliate_referrals_admin_access ON affiliate_referrals
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
-
-CREATE POLICY affiliate_commissions_admin_access ON affiliate_commissions
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
-
-CREATE POLICY affiliate_withdrawals_admin_access ON affiliate_withdrawals
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
 
 -- Functions
 
@@ -172,7 +144,7 @@ BEGIN
   END LOOP;
   RETURN code;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to create affiliate application
 CREATE OR REPLACE FUNCTION create_affiliate_application(p_user_id UUID)
@@ -189,7 +161,7 @@ BEGIN
   
   RETURN affiliate_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to track referral click
 CREATE OR REPLACE FUNCTION track_referral_click(
@@ -234,7 +206,7 @@ BEGIN
   
   RETURN referral_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to record referral registration
 CREATE OR REPLACE FUNCTION record_referral_registration(p_referral_id UUID, p_user_id UUID)
@@ -259,7 +231,7 @@ BEGIN
   SET total_registrations = total_registrations + 1
   WHERE id = affiliate_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to record referral conversion
 CREATE OR REPLACE FUNCTION record_referral_conversion(p_referral_id UUID)
@@ -283,7 +255,7 @@ BEGIN
   SET total_conversions = total_conversions + 1
   WHERE id = affiliate_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to calculate commission
 CREATE OR REPLACE FUNCTION calculate_affiliate_commission(
@@ -331,7 +303,7 @@ BEGIN
   
   RETURN commission_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to approve commission
 CREATE OR REPLACE FUNCTION approve_affiliate_commission(p_commission_id UUID, p_admin_id UUID)
@@ -352,7 +324,7 @@ BEGIN
       approved_at = NOW()
   WHERE id = p_commission_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to reject commission
 CREATE OR REPLACE FUNCTION reject_affiliate_commission(p_commission_id UUID, p_admin_id UUID, p_reason TEXT)
@@ -380,7 +352,7 @@ BEGIN
       total_commission_pending = total_commission_pending - commission_amount
   WHERE id = affiliate_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to create withdrawal request
 CREATE OR REPLACE FUNCTION create_affiliate_withdrawal(
@@ -422,7 +394,7 @@ BEGIN
   
   RETURN withdrawal_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to approve withdrawal
 CREATE OR REPLACE FUNCTION approve_affiliate_withdrawal(p_withdrawal_id UUID, p_admin_id UUID, p_transaction_reference TEXT)
@@ -449,7 +421,7 @@ BEGIN
   SET total_commission_paid = total_commission_paid + amount
   WHERE id = affiliate_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to reject withdrawal
 CREATE OR REPLACE FUNCTION reject_affiliate_withdrawal(p_withdrawal_id UUID, p_admin_id UUID, p_reason TEXT)
@@ -476,14 +448,17 @@ BEGIN
   SET total_commission_pending = total_commission_pending + amount
   WHERE id = affiliate_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Triggers to update updated_at
+DROP TRIGGER IF EXISTS affiliates_updated_at ON affiliates;
 CREATE TRIGGER affiliates_updated_at BEFORE UPDATE ON affiliates
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
+DROP TRIGGER IF EXISTS affiliate_commissions_updated_at ON affiliate_commissions;
 CREATE TRIGGER affiliate_commissions_updated_at BEFORE UPDATE ON affiliate_commissions
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
+DROP TRIGGER IF EXISTS affiliate_withdrawals_updated_at ON affiliate_withdrawals;
 CREATE TRIGGER affiliate_withdrawals_updated_at BEFORE UPDATE ON affiliate_withdrawals
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();

@@ -6,7 +6,6 @@ import { isFeatureEnabled } from './settings.js';
 import { tierRank } from './access.js';
 import { createNotification } from './notifications.js';
 import { sendPaymentEmails } from './receipts.js';
-import { sendPaymentConfirmationEmail } from './payment-notifications.js';
 
 export const paystackConfigured = () => Boolean(config.paystack.secretKey);
 
@@ -162,7 +161,6 @@ export async function fulfillPayment(reference, data, via) {
       triggerKey: `payment-success:${outcome.payment.id}`,
     }).catch((err) => console.error('[payments] notify failed', err.message));
     await sendPaymentEmails(outcome.payment, 'success');
-    await sendPaymentConfirmationEmail(outcome.payment.id).catch((err) => console.error('[payments] confirmation email failed', err.message));
     await query(
       `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, details)
        VALUES ($1, 'membership.upgraded_by_payment', 'payment', $2, $3::jsonb)`,

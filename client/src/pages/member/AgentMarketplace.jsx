@@ -100,7 +100,7 @@ export default function AgentMarketplace() {
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   return (
     <div>
-      <div className="mb-6"><h1 className="text-2xl font-bold text-slate-900">Ghost AI Agent Marketplace</h1><p className="mt-1 text-sm text-slate-600">Browse agents published by Ghost Offers Studio. Each agent runs on our private backend. Connect ChatGPT and Claude at no charge; individual agents may require a subscription.</p></div>
+      <div className="mb-6"><h1 className="text-2xl font-bold text-slate-900">Ghost AI Agent Marketplace</h1><p className="mt-1 text-sm text-slate-600">Browse agents published by Ghost Offers Studio. Each agent runs on our private backend. Use an eligible MCP plan to connect ChatGPT or Claude. Individual agents may require a separate subscription.</p></div>
       {message && <p role="status" className="mb-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-800">{message}</p>}
       <section className="card mb-5 space-y-3 p-4">
         <h2 className="font-semibold text-slate-900">Connect an AI platform</h2>

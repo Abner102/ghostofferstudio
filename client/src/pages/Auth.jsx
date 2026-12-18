@@ -1,3 +1,5 @@
+import {api} from '../lib/api';
+import {useEffect} from 'react';
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
@@ -90,6 +92,13 @@ export function Login() {
 }
 
 export function Register() {
+  const [tracking,setTracking]=useState(false);
+  useEffect(()=>{
+    const code=new URLSearchParams(window.location.search).get('ref');
+    if(!code||!/^[a-f0-9]{24}$/.test(code))return;
+    setTracking(true);
+    api('/referrals',{method:'POST',body:{code}}).then(r=>{if(r.id)localStorage.setItem('studioReferral',r.id)}).catch(()=>{}).finally(()=>setTracking(false));
+  },[]);
   const { user, register } = useAuth();
   const location=useLocation();
   const resume=location.state?.from?.startsWith('/oauth/authorize?')?location.state.from:null;
@@ -115,7 +124,9 @@ export function Register() {
     setBusy(true);
     setError(null);
     try {
-      const u = await register(form);
+      const referral=localStorage.getItem('studioReferral');
+      const u = await register({...form,referral:referral||undefined});
+      localStorage.removeItem('studioReferral');
       navigate(resume||homePathFor(u), { replace: true });
     } catch (err) {
       setError(err.message);
@@ -146,7 +157,7 @@ export function Register() {
           <Field label="Confirm password" htmlFor="confirmPassword" error={errors.confirmPassword}>
             <PasswordInput id="confirmPassword" value={form.confirmPassword} onChange={set('confirmPassword')} autoComplete="new-password" />
           </Field>
-          <button className="btn btn-gold w-full py-3" disabled={busy}>{busy ? <Spinner className="h-4 w-4" /> : text.registerButton || 'Create account'}</button>
+          <button className="btn btn-gold w-full py-3" disabled={busy||tracking}>{busy ? <Spinner className="h-4 w-4" /> : text.registerButton || 'Create account'}</button>
           <p className="text-center text-sm text-slate-600">Already registered? <Link to="/login" state={location.state} className="font-semibold text-brand-blue">Log in</Link></p>
         </form>
       )}

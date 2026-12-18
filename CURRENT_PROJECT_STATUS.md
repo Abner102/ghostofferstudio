@@ -1,6 +1,10 @@
 # CURRENT_PROJECT_STATUS.md - Development Status Report
 
-## OVERVIEW
+## Dashboard release update
+
+The [release audit](PLATFORM-RELEASE.md) supersedes the older inventory below. The two existing dashboard layouts now expose platform management, account-scoped tasks and the Workspace affiliate programme. Affiliate applications, referral credits and withdrawal review are implemented. Bank transfers are external. General legal policy management is still pending. Native inference follows paid Studio plan codes independently of VIP status. OAuth clients use their own models. Credential presence, production rollout and live provider tests are separate checks.
+
+## Earlier overview
 
 This document provides a comprehensive status report of the Ghost Offers Studio project, detailing implemented features, partially implemented features, and missing features as of the current date.
 

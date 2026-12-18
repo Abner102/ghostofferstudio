@@ -56,47 +56,15 @@ CREATE INDEX IF NOT EXISTS support_staff_assignments_staff_idx ON support_staff_
 CREATE INDEX IF NOT EXISTS support_staff_assignments_category_idx ON support_staff_assignments(category);
 CREATE UNIQUE INDEX IF NOT EXISTS support_staff_assignments_unique ON support_staff_assignments(staff_id, category);
 
--- RLS Policies
 ALTER TABLE support_tickets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE support_ticket_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE support_staff_assignments ENABLE ROW LEVEL SECURITY;
 
 -- Support Tickets: Users can see their own tickets, staff can see assigned tickets, Super Admin can see all
-CREATE POLICY support_tickets_user_isolation ON support_tickets
-  FOR SELECT USING (user_id = current_user_id());
-
-CREATE POLICY support_tickets_staff_access ON support_tickets
-  FOR SELECT USING (assigned_to = current_user_id());
-
-CREATE POLICY support_tickets_admin_access ON support_tickets
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
 
 -- Support Ticket Messages: Users can see messages for their own tickets, staff can see messages for assigned tickets
-CREATE POLICY support_ticket_messages_user_isolation ON support_ticket_messages
-  FOR SELECT USING (ticket_id IN (
-    SELECT id FROM support_tickets WHERE user_id = current_user_id()
-  ));
-
-CREATE POLICY support_ticket_messages_staff_access ON support_ticket_messages
-  FOR SELECT USING (ticket_id IN (
-    SELECT id FROM support_tickets WHERE assigned_to = current_user_id()
-  ));
-
-CREATE POLICY support_ticket_messages_admin_access ON support_ticket_messages
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
 
 -- Support Staff Assignments: Staff can see their own assignments, Super Admin can see all
-CREATE POLICY support_staff_assignments_staff_isolation ON support_staff_assignments
-  FOR SELECT USING (staff_id = current_user_id());
-
-CREATE POLICY support_staff_assignments_admin_access ON support_staff_assignments
-  FOR ALL USING (EXISTS (
-    SELECT 1 FROM users WHERE id = current_user_id() AND role = 'super_admin'
-  ));
 
 -- Functions
 
@@ -116,7 +84,7 @@ BEGIN
   
   RETURN ticket_num;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to create support ticket
 CREATE OR REPLACE FUNCTION create_support_ticket(
@@ -149,7 +117,7 @@ BEGIN
   
   RETURN ticket_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to add ticket message
 CREATE OR REPLACE FUNCTION add_ticket_message(
@@ -175,7 +143,7 @@ BEGIN
   
   RETURN message_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to assign ticket to staff
 CREATE OR REPLACE FUNCTION assign_ticket_to_staff(p_ticket_id UUID, p_staff_id UUID)
@@ -186,7 +154,7 @@ BEGIN
       updated_at = NOW()
   WHERE id = p_ticket_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to update ticket status
 CREATE OR REPLACE FUNCTION update_ticket_status(
@@ -205,7 +173,7 @@ BEGIN
       closed_at = CASE WHEN p_status = 'closed' THEN NOW() ELSE closed_at END
   WHERE id = p_ticket_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to set customer satisfaction
 CREATE OR REPLACE FUNCTION set_ticket_satisfaction(p_ticket_id UUID, p_satisfaction INTEGER)
@@ -220,7 +188,7 @@ BEGIN
       updated_at = NOW()
   WHERE id = p_ticket_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to add staff member to category
 CREATE OR REPLACE FUNCTION add_support_staff(
@@ -241,7 +209,7 @@ BEGIN
   
   RETURN assignment_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Function to remove staff member from category
 CREATE OR REPLACE FUNCTION remove_support_staff(p_staff_id UUID, p_category TEXT)
@@ -251,8 +219,9 @@ BEGIN
   SET active = false
   WHERE staff_id = p_staff_id AND category = p_category;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY INVOKER;
 
 -- Triggers to update updated_at
+DROP TRIGGER IF EXISTS support_tickets_updated_at ON support_tickets;
 CREATE TRIGGER support_tickets_updated_at BEFORE UPDATE ON support_tickets
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
