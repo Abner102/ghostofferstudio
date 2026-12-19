@@ -8,6 +8,10 @@ The member and admin navigation now use a consistent light workspace shell with 
 
 Super Admin Workspace access now activates published specialists even when an agent still has a legacy setup questionnaire; onboarding in the AI Workspace remains available. The default Super Admin workspace can use the highest-priority ready configured model tier when its preferred tier is unavailable, while simulated customer plans continue to use their exact assigned tier. Workspace setup errors now link Super Admins directly to agent publishing, plan assignment, and model readiness pages. A real response still requires at least one published specialist and a server-side provider credential configured for an enabled model.
 
+## Super Admin paid plan testing
+
+Super Admins see and can purchase the Basic, Pro, and Premium Workspace offers from Plans & usage while retaining their included admin access. Super Admin checkout uses the real Paystack payment flow even when customer payment enforcement is disabled. A one-time catalog migration assigns already-published agents to any empty plan within its slot limit and prices Pro at ₦1,000 (100,000 kobo); customer-facing sales availability is unchanged. A migration marker preserves later pricing, currency, availability, and plan-assignment edits across app restarts. Pro’s price and currency remain editable in Subscription Management.
+
 ## Customer AI Workspace
 
 The workspace now opens to a welcome screen with entitled specialist suggestions and a central composer. Customers do not need to select an agent before a request: server-side routing compares the request with authorized agents' pinned setup instructions, while plan checkout provisions all specialists included in the package automatically. Recent conversations are searched across those agents; unclear requests prompt for clarification, and unavailable capabilities produce a plan-access explanation.

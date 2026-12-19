@@ -137,6 +137,16 @@ export async function testPlatform({ base, query, call, admin, alice, bob, agent
     finally { await query('UPDATE studio_models SET enabled=$2 WHERE id=$1', [premium.id, premiumWasEnabled]); }
     assert.equal(fallbackAdminStudio.assigned.label, 'Ghost Intelligence Advanced');
     assert.equal(fallbackAdminStudio.assigned.ready, true);
+    assert.deepEqual(fallbackAdminStudio.testPlans.map((p) => p.code).sort(), ['basic', 'premium', 'pro']);
+    const proOffer = fallbackAdminStudio.testPlans.find((p) => p.code === 'pro');
+    assert.equal(proOffer.price, 100000);
+    assert.equal(proOffer.total, 100000);
+    assert.equal(proOffer.options.currency, 'NGN');
+    await query("INSERT INTO studio_plan_agents(code,agent_id) VALUES('pro',$1) ON CONFLICT DO NOTHING", [agent_id]);
+    const proCheckout = await call(admin.token, '/api/member/studio/checkout', { code: 'pro', period: 'monthly' });
+    assert.match(proCheckout.authorizationUrl, /checkout\.invalid/);
+    await query('DELETE FROM studio_invoices WHERE reference=$1 AND status=\'pending\'', [proCheckout.reference]);
+    await query("DELETE FROM studio_plan_agents WHERE code='pro' AND agent_id=$1", [agent_id]);
     const { rows: [previousQuestionnaire] } = await query('SELECT id,status,published_at FROM ai_agent_questionnaires WHERE agent_id=$1', [agent_id]);
     await query(`INSERT INTO ai_agent_questionnaires(agent_id,title,status,published_at)
       VALUES($1,'Published customer questionnaire','published',now())

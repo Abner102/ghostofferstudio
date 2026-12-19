@@ -102,6 +102,8 @@ function AdminTestPlan({ data, reload }) {
 }
 function Plans({ data, act, busy, verify, reload }) {
   const [annual, cycle] = useState(false);
+  const catalog = data.superAdmin ? data.testPlans || data.plans : data.plans;
+  const proOffer = catalog.find((p) => p.code === 'pro');
   const list = (id) => data.listings.find((x) => x.id === id);
 
   return (
@@ -169,28 +171,29 @@ function Plans({ data, act, busy, verify, reload }) {
           </p>
         ))}
       </form>
-      {!data.adminWorkspace && !data.passes.some((p) => p.access_source === 'admin_test') && <div className="flex gap-2">
+      <div className="flex gap-2">
         <button className={annual ? btn : primary} onClick={() => cycle(false)}>
           Monthly / standard
         </button>
         <button className={annual ? primary : btn} onClick={() => cycle(true)}>
           Annual
         </button>
-      </div>}
+      </div>
       {['workspace', 'mcp', 'topup'].map((kind) => {
-        if ((data.adminWorkspace || data.passes.some((p) => p.access_source === 'admin_test')) && kind === 'workspace') return null;
-        const offers = data.plans.filter((p) => p.kind === kind && (!annual || kind === 'topup' || p.annual_total));
+        const offers = (data.superAdmin && kind === 'workspace' ? catalog : data.plans).filter((p) => p.kind === kind && (!annual || kind === 'topup' || p.annual_total));
         return (
           <section key={kind} className="space-y-3">
             <h2 className="font-bold">
               {{ workspace: 'AI Workspace', mcp: 'Subscription MCP', topup: 'Token top-ups' }[kind]}
             </h2>
+            {data.superAdmin && kind === 'workspace' && <p className="text-sm text-slate-600">Super Admin checkout uses a real Paystack payment. Pro is {money(proOffer?.total || 0, proOffer?.options.currency || 'NGN')} for this test; you can change its price later in <Link className="font-medium text-emerald-800 underline" to="/admin/studio">Subscription Management</Link>.</p>}
             {!offers.length ? (
               <p>Sales are currently closed.</p>
             ) : (
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {offers.map((p) => {
-                  const current = active(data, kind),
+                  const activePass = active(data, kind),
+                    current = activePass?.admin_access ? null : activePass,
                     switching = current && current.plan.code !== p.code;
                   const included = p.agents.slice(0, p.agent_limit),
                     year = annual && kind !== 'topup',
@@ -233,7 +236,8 @@ function Plans({ data, act, busy, verify, reload }) {
                               <span className="block text-xs text-slate-500">{list(id)?.description}</span>
                             </p>
                           ))}
-                          {!current && p.options.trial > 0 && (
+                          {data.superAdmin && !included.length && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Publish a specialist and assign it to this plan in <Link className="font-semibold underline" to="/admin/studio">Subscription Management</Link> before checkout.</p>}
+                          {!data.superAdmin && !current && p.options.trial > 0 && (
                             <button
                               disabled={busy}
                               className={btn}

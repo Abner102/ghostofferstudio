@@ -67,6 +67,31 @@ INSERT INTO studio_plans(code,kind,name,price,agent_limit,tokens,plugin_limit,pr
 ('pro','workspace','Pro',4900,5,2000000,10,true,'{"currency":"USD","storage":250,"support":"Priority","features":"Advanced workflows, priority processing","priority":true}'),
 ('premium','workspace','Premium',9900,10,5000000,25,true,'{"currency":"USD","storage":1000,"support":"Premium","features":"Advanced workflows, premium support","priority":true}')
 ON CONFLICT DO NOTHING;
+-- One-time Super Admin test catalog setup. The marker keeps later admin price and
+-- availability edits intact across the repeatable startup migration.
+CREATE TABLE IF NOT EXISTS studio_admin_catalog_migrations (
+  migration_key text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE studio_admin_catalog_migrations ENABLE ROW LEVEL SECURITY;
+DO $catalog$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM studio_admin_catalog_migrations WHERE migration_key='workspace-test-catalog-v1') THEN
+    INSERT INTO studio_plan_agents(code,agent_id)
+    SELECT p.code,selected.id
+    FROM studio_plans p
+    CROSS JOIN LATERAL (
+      SELECT a.id FROM ai_agents a WHERE a.status='published' AND coalesce(a.sales_mode,'individual')<>'hidden'
+      ORDER BY a.name LIMIT p.agent_limit
+    ) selected
+    WHERE p.code IN ('basic','pro','premium')
+      AND NOT EXISTS (SELECT 1 FROM studio_plan_agents current WHERE current.code=p.code);
+    UPDATE studio_plans
+      SET price=100000,options=(coalesce(options,'{}'::jsonb)-'annual'-'discount'-'until') || '{"currency":"NGN","tax":0}'::jsonb
+      WHERE code='pro' AND kind='workspace';
+    INSERT INTO studio_admin_catalog_migrations(migration_key) VALUES('workspace-test-catalog-v1');
+  END IF;
+END;
+$catalog$;
 -- Paid selections survive edits to the catalogue. Expiry never erases memory.
 CREATE OR REPLACE FUNCTION ai_access_basis(subscription UUID) RETURNS TEXT LANGUAGE sql STABLE AS $access$
   SELECT coalesce(ai_direct_access(subscription),(

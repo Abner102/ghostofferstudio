@@ -129,9 +129,13 @@ export async function addSelection(user, id, chosen) {
   });
 }
 export async function checkout(user, code, oauth, { period = 'monthly', selected = [], trial = false } = {}) {
+  const adminWorkspaceTest = user.role === 'super_admin' && ['basic', 'pro', 'premium'].includes(code);
+  const offersSql = adminWorkspaceTest
+    ? catalogSql.replace('WHERE enabled AND NOT archived', "WHERE kind='workspace' AND code IN ('basic','pro','premium') AND NOT archived")
+    : catalogSql;
   const {
     rows: [plan],
-  } = await query(catalogSql + ' AND p.code=$1', [code]);
+  } = await query(offersSql + ' AND p.code=$1', [code]);
   if (!plan) throw notFound('Package unavailable.');
   const assignedAgents = Array.isArray(plan.agents) ? plan.agents : [];
   // Workspace entitlements belong to the plan. Customers do not have to select,
@@ -188,7 +192,7 @@ export async function checkout(user, code, oauth, { period = 'monthly', selected
       return { trial: true };
     });
   }
-  if (plan.kind === 'workspace' && !(await paymentEnforcement())) {
+  if (plan.kind === 'workspace' && !adminWorkspaceTest && !(await paymentEnforcement())) {
     const activation = await withTransaction(async (c) => {
       await c.query('SELECT id FROM users WHERE id=$1 AND is_active FOR UPDATE', [user.id]);
       const enabled = await paymentEnforcement(c, true);

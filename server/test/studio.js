@@ -34,6 +34,9 @@ export async function offer({ admin, call, asBuyer, alice, registered, promotion
   }
   assert.equal((await manage()).paymentControl.enforcement_enabled, true);
   await manage('/payment-control', { enforcement_enabled: false, reason: 'Integration test' });
+  const adminPaidCheckout = await call(admin.token, '/api/member/studio/checkout', { code: 'pro', period: 'monthly' });
+  assert.ok(adminPaidCheckout.authorizationUrl, 'Super Admin can use real checkout while customer payment enforcement is off');
+  await query('DELETE FROM studio_invoices WHERE reference=$1 AND status=\'pending\'', [adminPaidCheckout.reference]);
   const promoShop = (name = '', ...args) => asPromotionalBuyer('member/studio' + name, ...args);
   const invoicesBefore = Number((await query('SELECT count(*) n FROM studio_invoices WHERE user_id=$1', [promotionalBuyer.user.id])).rows[0].n);
   let promotionalPass;

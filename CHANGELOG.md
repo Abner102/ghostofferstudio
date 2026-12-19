@@ -14,6 +14,13 @@
 - Add direct admin links from workspace readiness messages to agent publishing, plan assignment, and model readiness.
 - Add regression coverage for a published legacy questionnaire not blocking Super Admin specialist access.
 
+## Super Admin paid Workspace plan testing
+
+- Keep Basic, Pro, and Premium Workspace offers visible on the Super Admin Plans & usage page and allow real Paystack checkout alongside included admin access, regardless of the customer payment-enforcement switch.
+- Set the Pro test price to ₦1,000 (100,000 kobo) and populate empty plan rosters from already-published agents in a one-time guarded migration without changing regular customer sales availability.
+- Preserve future admin pricing, currency, availability, and plan roster edits on subsequent migration runs.
+- Cover Super Admin plan visibility, the NGN price, and checkout initialization in the platform integration test.
+
 ## Agent setup batch imports and Super Admin plan testing
 
 - Added ZIP batch analysis for one Markdown setup per agent, skipping byte-identical duplicate files and reviewing each generated agent before saving.

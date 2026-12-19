@@ -25,6 +25,7 @@ import {
   refundStudio,
   provisionSuperAdminAgents,
   provision,
+  quote,
 } from '../services/studio-billing.js';
 import { catalog, begin, finish, permissions, plugins } from '../services/studio-plugins.js';
 import { analyze, metrics } from '../services/studio-advisor.js';
@@ -100,8 +101,17 @@ studio.get(
       'SELECT amount,reason,valid_from FROM studio_ledger WHERE user_id=$1 AND valid_from<=now() ORDER BY created_at DESC LIMIT 50',
       [user],
     );
+    const testPlans = req.user.role === 'super_admin'
+      ? (await rows(`SELECT p.*,ARRAY(SELECT a.id FROM studio_plan_agents x JOIN ai_agents a ON a.id=x.agent_id
+          WHERE x.code=p.code AND a.status='published' AND a.sales_mode<>'hidden'
+          ORDER BY CASE WHEN a.name ILIKE '%personal assistant%' THEN 0 ELSE 1 END,a.name) AS agents
+          FROM studio_plans p WHERE p.kind='workspace' AND p.code IN ('basic','pro','premium') AND NOT p.archived ORDER BY p.price`))
+        .map((p) => ({ ...publicPlan(p), total: quote(p), annual_total: p.options?.annual ? quote(p, 'annual') : null }))
+      : undefined;
     res.json({
       ...info,
+      superAdmin: req.user.role === 'super_admin',
+      ...(testPlans ? { testPlans } : {}),
       running: await rows(
         `SELECT e.id,a.name,e.status,left(coalesce(e.request_data->'chat'->>'objective',e.request_data->>'task'),120) AS title
         FROM ai_agent_executions e JOIN ai_agents a ON a.id=e.agent_id
