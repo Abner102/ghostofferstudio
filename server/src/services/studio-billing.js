@@ -133,9 +133,15 @@ export async function checkout(user, code, oauth, { period = 'monthly', selected
   } = await query(catalogSql + ' AND p.code=$1', [code]);
   if (!plan) throw notFound('Package unavailable.');
   const assignedAgents = Array.isArray(plan.agents) ? plan.agents : [];
+  // Workspace entitlements belong to the plan. Customers do not have to select,
+  // install, or activate the specialists included in it.
   const provisionedSelection = plan.kind === 'workspace'
-    ? (selected.length ? selected : assignedAgents.slice(0, plan.agent_limit))
+    ? assignedAgents.slice(0, plan.agent_limit)
     : [];
+  if (selected.length && (
+    selected.length > plan.agent_limit || new Set(selected).size !== selected.length ||
+    !selected.every((id) => assignedAgents.includes(id))
+  )) throw badRequest('Choose eligible agents within the plan limit.');
   if (plan.kind === 'workspace' && !provisionedSelection.length)
     throw conflict('This Workspace plan is still being prepared. Please try again later.');
   const opt = plan.options || {};

@@ -61,8 +61,7 @@ export function Summary({ data }) {
   );
 }
 function Plans({ data, act, busy, verify }) {
-  const [choices, pick] = useState({}),
-    [annual, cycle] = useState(false);
+  const [annual, cycle] = useState(false);
   const list = (id) => data.listings.find((x) => x.id === id);
 
   return (
@@ -98,22 +97,6 @@ function Plans({ data, act, busy, verify }) {
                     .join(', ') || 'No agents selected'}{' '}
                   · {Math.max(0, p.plan.agent_limit - p.selected.length)} slots remaining
                 </p>
-                {p.active &&
-                  p.selected.length < p.plan.agent_limit &&
-                  p.plan.agents
-                    ?.filter((id) => !p.selected.includes(id) && list(id))
-                    .map((id) => (
-                      <button
-                        key={id}
-                        disabled={busy}
-                        className={btn}
-                        onClick={() =>
-                          confirm('Use a slot for this term?') && act('select', { id: p.id, agents: [id] })
-                        }
-                      >
-                        Add {list(id).name}
-                      </button>
-                    ))}
               </div>
             )}
             {p.active && !p.cancelled_at && !p.admin_access && (
@@ -189,13 +172,10 @@ function Plans({ data, act, busy, verify }) {
                 {offers.map((p) => {
                   const current = active(data, kind),
                     switching = current && current.plan.code !== p.code;
-                  const assigned = current?.plan.code === p.code
-                    ? (current.selected || []).filter((id) => p.agents.includes(id)).slice(0, p.agent_limit)
-                    : p.agents.slice(0, p.agent_limit);
-                  const selected = Object.hasOwn(choices, p.code) ? choices[p.code] : assigned,
+                  const included = p.agents.slice(0, p.agent_limit),
                     year = annual && kind !== 'topup',
                     down = switching && p.agent_limit < current.plan.agent_limit;
-                  const purchase = { code: p.code, selected, period: year ? 'annual' : 'monthly' };
+                  const purchase = { code: p.code, period: year ? 'annual' : 'monthly' };
                   return (
                     <article key={p.code} className="card flex min-w-0 flex-col gap-3 break-words p-5">
                       <h3 className="font-semibold text-brand-blue">{p.name}</h3>
@@ -226,25 +206,12 @@ function Plans({ data, act, busy, verify }) {
                             {p.options.storage} MiB · {p.options.support} support ·{' '}
                             {p.options.include_mcp ? 'MCP included' : 'MCP sold separately'}
                           </p>
-                          <p>
-                            {selected.length} / {p.agent_limit} AI employees selected. Your first available employee is included automatically; you can customize this selection.
-                          </p>
-                          {p.agents.map((id) => (
-                            <label key={id}>
-                              <input
-                                type="checkbox"
-                                checked={selected.includes(id)}
-                              disabled={(!selected.includes(id) && selected.length >= p.agent_limit) || (selected.includes(id) && selected.length === 1)}
-                                onChange={(e) =>
-                                  pick({
-                                    ...choices,
-                                    [p.code]: e.target.checked ? [...selected, id] : selected.filter((x) => x !== id),
-                                  })
-                                }
-                              />{' '}
-                              {list(id)?.name}
-                              <span className="block pl-5 text-xs text-slate-500">{list(id)?.description}</span>
-                            </label>
+                          <p>All included specialists are ready automatically:</p>
+                          {included.map((id) => (
+                            <p key={id} className="text-sm">
+                              <strong>{list(id)?.name}</strong>
+                              <span className="block text-xs text-slate-500">{list(id)?.description}</span>
+                            </p>
                           ))}
                           {!current && p.options.trial > 0 && (
                             <button
@@ -645,14 +612,11 @@ export default function Studio({ section }) {
   }, []);
   if (!data) return error ? <ErrorBox error={error} onRetry={load} /> : <PageLoader />;
   const roster = data.workforce.roster.filter((a) => a.enabled);
-  const selected =
-    roster.find((a) => a.id === params.get('agent')) ||
-    roster.find((a) => /personal assistant/i.test(a.name)) ||
-    roster[0];
+  const selected = roster.find((a) => a.id === params.get('agent')) || null;
   if (section === 'workspace')
     return (
       <WorkspaceChat
-        key={selected?.id || 'empty'}
+        key={selected?.id || 'workspace'}
         agent={selected}
         chooseAgent={(id) => setParams({ agent: id })}
         {...{ data, load }}

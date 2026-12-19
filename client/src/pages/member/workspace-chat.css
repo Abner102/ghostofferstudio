@@ -90,6 +90,14 @@
   border: 1px solid var(--line);
   text-overflow: ellipsis;
 }
+.gc-specialist {
+  margin-left: auto;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
 .gc-head button:last-child {
   margin-left: auto;
 }
@@ -161,6 +169,52 @@
   width: 100%;
   text-align: left;
 }
+.gc-history > button,
+.gc-history > a,
+.gc-history nav a,
+.gc-history nav button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 0.82rem;
+  text-align: left;
+  text-decoration: none;
+}
+.gc-history > button:hover,
+.gc-history > a:hover,
+.gc-history nav a:hover,
+.gc-history nav button:hover,
+.gc-history nav button[aria-current='page'] {
+  background: #202a33;
+  color: #60a5fa;
+}
+.gc-history > strong {
+  display: block;
+  margin: 16px 8px 6px;
+  color: #a3a3a3;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+}
+.gc-onboarding-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: #202020;
+  font-size: 0.82rem;
+}
+.gc-onboarding-status .gc-row button {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #303030;
+}
 .gc-title {
   flex-wrap: nowrap;
   padding: 6px 12px;
@@ -200,6 +254,42 @@
   text-align: center;
   min-height: 100%;
   gap: 10px;
+}
+.gc-agent-suggestions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  width: min(100%, 590px);
+  margin: 22px auto 0;
+}
+.gc-welcome .gc-agent-suggestion {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #191919;
+  text-align: left;
+}
+.gc-agent-suggestion > span {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.gc-agent-suggestion small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.74rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-route-message {
+  max-width: 550px;
+  margin: 16px auto;
+  color: #f3d87b !important;
 }
 .gc-welcome span {
   display: grid;
@@ -517,6 +607,12 @@
     order: 3;
     max-width: 100%;
     width: 100%;
+  }
+  .gc-specialist {
+    margin-left: 0;
+  }
+  .gc-agent-suggestions {
+    grid-template-columns: 1fr;
   }
   .gc-scroll {
     padding: 10px 4%;

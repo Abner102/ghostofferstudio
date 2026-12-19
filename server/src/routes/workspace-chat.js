@@ -10,6 +10,7 @@ import { pluginTool } from '../services/studio-plugins.js';
 import { startProject } from '../services/projects.js';
 import { sendEmail } from '../services/email.js';
 import { audit } from '../services/audit.js';
+import { routeWorkspaceRequest } from '../services/workspace-router.js';
 
 const router = Router(),
   id = z.string().uuid(),
@@ -93,12 +94,55 @@ router.post('/onboarding', ah(async (req, res) => {
   res.json(state);
 }));
 
+router.post('/initialize', ah(async (req, res) => {
+  const { agent } = parse(z.object({ agent: id }).strict(), req.body);
+  await active(req.user.id, agent);
+  const { rows: [sub] } = await query(`SELECT s.id,s.interview,a.name FROM ai_agent_subscriptions s
+    JOIN ai_agents a ON a.id=s.agent_id WHERE s.user_id=$1 AND s.agent_id=$2
+    AND s.execution_status='active' AND ai_access_basis(s.id) IS NOT NULL`, [req.user.id, agent]);
+  if (!sub) throw forbidden('This AI employee is not active on your Workspace plan.');
+  const onboardingKey = 'agent-onboarding-' + agent;
+  const status = sub.interview?.onboarding_status || '';
+  if (['ready', 'skipped'].includes(status)) return res.json({ ready: true, status });
+  const { rows: [prior] } = await query(`SELECT id,conversation_id,status FROM ai_agent_executions
+    WHERE user_id=$1 AND agent_id=$2 AND idempotency_key=$3`, [req.user.id, agent, onboardingKey]);
+  if (prior) return res.json({ ...prior, started: true, status: status || 'started' });
+  const { rows: [existing] } = await query(`SELECT id FROM ai_conversations WHERE user_id=$1 AND agent_id=$2
+    AND archived_at IS NULL ORDER BY updated_at DESC LIMIT 1`, [req.user.id, agent]);
+  if (existing) return res.json({ ready: true, status: 'ready', conversation_id: existing.id });
+  const task = `Begin your first conversational setup with this customer. Introduce yourself using the role and purpose in your private setup instructions. Use the role-specific onboarding questions, business information requirements, workflows, and permissions from your setup-folder template. Ask only the single most useful first question, in a friendly concise way. Do not present a form or ask a generic questionnaire. Do not perform external actions. Use the conversation to learn the customer's context over time and ask a relevant follow-up only when needed.`;
+  const job = await enqueueAgentExecution({
+    userId: req.user.id,
+    agentId: agent,
+    source: 'website',
+    task,
+    chat: { onboarding: true },
+    idempotency_key: onboardingKey,
+  });
+  await query(`UPDATE ai_agent_subscriptions SET interview=interview||jsonb_build_object('onboarding_status','started'),updated_at=now()
+    WHERE user_id=$1 AND agent_id=$2 AND id=$3`, [req.user.id, agent, sub.id]);
+  await query(`UPDATE ai_conversations SET title=$3 WHERE id=$1 AND user_id=$2`, [job.conversation_id, req.user.id, sub.name + ' setup']);
+  res.status(202).json({ ...job, started: true, status: 'started' });
+}));
+
+router.post('/onboarding/complete', ah(async (req, res) => {
+  const { agent, skipped = false } = parse(z.object({ agent: id, skipped: z.boolean().default(false) }).strict(), req.body);
+  const state = skipped ? 'skipped' : 'ready';
+  const { rowCount } = await query(`UPDATE ai_agent_subscriptions SET
+    interview=interview||jsonb_build_object('onboarding_status',$3::text,'onboarding_updated_at',now()::text),updated_at=now()
+    WHERE user_id=$1 AND agent_id=$2 AND execution_status='active' AND ai_access_basis(id) IS NOT NULL`,
+  [req.user.id, agent, state]);
+  if (!rowCount) throw forbidden('This AI employee is not active on your Workspace plan.');
+  await audit(req, 'workspace.agent_onboarding', 'subscription', agent, { status: state });
+  res.json({ status: state });
+}));
+
 router.get(
   '/threads',
   ah(async (req, res) => {
     const { agent, q, archive, skip } = parse(
       z.object({
-        agent: id,
+        agent: id.optional(),
         q: z.string().trim().max(160).default(''),
         archive: z.enum(['0', '1']).default('0'),
         skip: offset,
@@ -106,13 +150,15 @@ router.get(
       req.query,
     );
     const { rows } = await query(
-      `SELECT c.id,c.title,c.updated_at,c.archived_at ${owned}
-  AND c.agent_id=$2 AND (c.archived_at IS NOT NULL)=$3
+      `SELECT c.id,c.title,c.updated_at,c.archived_at,c.agent_id,a.name AS agent_name
+  FROM ai_conversations c JOIN ai_agent_subscriptions s ON s.user_id=c.user_id AND s.agent_id=c.agent_id
+  JOIN ai_agents a ON a.id=c.agent_id WHERE c.user_id=$1 AND ai_access_basis(s.id) IS NOT NULL
+  AND ($2::uuid IS NULL OR c.agent_id=$2) AND (c.archived_at IS NOT NULL)=$3
   AND ($4='' OR strpos(lower(c.title),lower($4))>0 OR EXISTS(
    SELECT FROM ai_agent_executions e WHERE e.user_id=$1 AND e.conversation_id=c.id AND
     strpos(lower(coalesce(e.request_data->>'task','')||' '||coalesce(e.result_data->>'text','')),lower($4))>0))
   ORDER BY c.updated_at DESC,c.id LIMIT 26 OFFSET $5`,
-      [req.user.id, agent, archive === '1', q, skip],
+      [req.user.id, agent || null, archive === '1', q, skip],
     );
     res.json({ items: rows.slice(0, 25), more: rows.length > 25 });
   }),
@@ -125,7 +171,9 @@ router.get(
     const thread = await one(`SELECT c.id,c.title,c.agent_id,c.archived_at ${owned} AND c.id=$2`, args);
     const { rows } = await query(
       `SELECT e.id,e.created_at,e.source,e.status,e.error_message,e.input_tokens,e.output_tokens,
- coalesce(e.request_data->'chat'->>'objective',e.request_data->>'task') AS message,e.result_data->>'text' AS reply,
+ CASE WHEN e.request_data->'chat'->>'onboarding'='true' THEN NULL
+ ELSE coalesce(e.request_data->'chat'->>'objective',e.request_data->>'task') END AS message,
+ (e.request_data->'chat'->>'onboarding'='true') AS onboarding,e.result_data->>'text' AS reply,
  e.request_data->'chat'->'documents' AS documents,e.request_data->'chat'->'plugin' AS plugin,e.request_data->>'projectId' AS project,
  e.result_data->'tools' AS tools,e.chat_read_result AS integration,
  (SELECT json_agg(json_build_object('recipient',m.recipient,'subject',m.subject,'status',coalesce(l.delivery_status,l.status,m.status)) ORDER BY m.created_at DESC)
@@ -203,7 +251,7 @@ router.post(
     const d = parse(
       z
         .object({
-          agent: id,
+          agent: id.optional(),
           conversation_id: id.optional(),
           request_key: id,
           task: z.string().trim().min(1).max(12000),
@@ -217,27 +265,71 @@ router.post(
       req.body,
     );
     const user = req.user.id;
+    let agent = d.agent;
+    if (d.conversation_id) {
+      const thread = await one(`SELECT c.agent_id ${owned} AND c.id=$2`, [user, d.conversation_id]);
+      if (agent && agent !== thread.agent_id) throw forbidden('Continue this conversation with its assigned specialist.');
+      agent = thread.agent_id;
+    }
+    if (!agent) {
+      const route = await routeWorkspaceRequest(user, d.task);
+      if (route.unavailable || route.clarification) return res.json(route);
+      agent = route.agent_id;
+    }
+    await active(user, agent);
     if (d.specialists.length) {
       if (d.documents.length || d.plugin) throw badRequest('Share findings with the team through the Business Brain.');
       if (d.task.length > 5000) throw badRequest('Keep a project brief under 5,000 characters.');
-      const project = await startProject(user, { ...d, lead: d.agent, objective: d.task });
-      return res.status(202).json({ ...project, team: true });
+      const project = await startProject(user, { ...d, agent, lead: agent, objective: d.task });
+      return res.status(202).json({ ...project, team: true, agent_id: agent });
     }
     if (d.plugin) {
-      const tools = await pluginTool(user, d.agent, null, 'workspace');
+      const tools = await pluginTool(user, agent, null, 'workspace');
       if (!tools.some((t) => t.connection_id === d.plugin.connection_id && t.operation === d.plugin.operation))
         throw forbidden('Integration unavailable.');
     }
     const job = await enqueueAgentExecution({
       userId: user,
-      agentId: d.agent,
+      agentId: agent,
       source: 'website',
       task: d.task,
       conversation_id: d.conversation_id,
       chat: { documents: d.documents, plugin: d.plugin || null },
       idempotency_key: 'chat-' + d.request_key,
     });
-    res.status(202).json(job);
+    if (d.conversation_id) {
+      const { rows: [initialization] } = await query(`SELECT s.id,s.interview,a.slug FROM ai_conversations c
+        JOIN ai_agent_subscriptions s ON s.user_id=c.user_id AND s.agent_id=c.agent_id
+        JOIN ai_agents a ON a.id=c.agent_id
+        WHERE c.user_id=$1 AND c.id=$2 AND c.agent_id=$3 AND ai_access_basis(s.id) IS NOT NULL
+        AND s.interview->>'onboarding_status' IN ('started','learning')
+        AND EXISTS(SELECT FROM ai_agent_executions o WHERE o.user_id=c.user_id AND o.agent_id=c.agent_id
+          AND o.conversation_id=c.id AND o.request_data->'chat'->>'onboarding'='true')`, [user, d.conversation_id, agent]);
+      if (initialization) {
+        await withTransaction(async (client) => {
+          await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [user]);
+          const { rows: [locked] } = await client.query('SELECT interview FROM ai_agent_subscriptions WHERE id=$1 AND user_id=$2 FOR UPDATE',
+            [initialization.id, user]);
+          if (locked?.interview?.onboarding_last_request === d.request_key) return;
+          const previous = locked?.interview?.onboarding_context || '';
+          const context = (previous + `\nCustomer: ${d.task.slice(0, 2000)}`).slice(-12000);
+          await client.query(`UPDATE ai_agent_subscriptions SET interview=interview||jsonb_build_object(
+            'onboarding_status','learning','onboarding_context',$3::text,'onboarding_last_request',$4::text),updated_at=now() WHERE id=$1 AND user_id=$2`,
+          [initialization.id, user, context, d.request_key]);
+          const { rows: [brain] } = await client.query('SELECT profile,memory_enabled FROM ai_brains WHERE user_id=$1 FOR UPDATE', [user]);
+          const profile = brain?.profile || {};
+          const agentContext = { ...(profile.agent_context || {}), [initialization.slug]: context };
+          await client.query(`UPDATE ai_brains SET profile=jsonb_set(profile,'{agent_context}',$2::jsonb,true),updated_at=now()
+            WHERE user_id=$1`, [user, JSON.stringify(agentContext)]);
+          if (brain?.memory_enabled) {
+            await client.query(`INSERT INTO ai_memories(user_id,agent_id,key,value) VALUES($1,$2,'onboarding_context',$3)
+              ON CONFLICT(user_id,agent_id,key) DO UPDATE SET value=excluded.value,updated_at=now()`,
+            [user, agent, context]);
+          }
+        });
+      }
+    }
+    res.status(202).json({ ...job, agent_id: agent });
   }),
 );
 

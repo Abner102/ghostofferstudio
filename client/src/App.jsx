@@ -23,7 +23,6 @@ const ProgramIntro = named(onboarding, 'ProgramIntro');
 const VipWelcome = named(onboarding, 'VipWelcome');
 const PaymentCallback = named(onboarding, 'PaymentCallback');
 const MemberLayout = lazy(() => import('./pages/member/MemberLayout'));
-const Dashboard = lazy(() => import('./pages/member/Dashboard'));
 const VideoLessons = lazy(() => import('./pages/member/VideoLessons'));
 const FeatureCatalogue = lazy(() => import('./components/FeatureCatalogue'));
 const AnnouncementsPage = lazy(() => import('./pages/member/Announcements'));
@@ -48,7 +47,7 @@ const UpgradePage = named(memberPages, 'UpgradePage');
 
 // Warm the most likely next pages in the background once the browser is idle.
 if (typeof window !== 'undefined') {
-  const warm = () => { authPages(); import('./pages/member/MemberLayout'); import('./pages/member/Dashboard'); };
+  const warm = () => { authPages(); import('./pages/member/MemberLayout'); };
   (window.requestIdleCallback || ((fn) => setTimeout(fn, 2500)))(warm);
 }
 
@@ -147,7 +146,7 @@ export default function App() {
         <Route path="/payment/callback" element={<RequireMember allowDuringOnboarding><PaymentCallback /></RequireMember>} />
 
         <Route path="/dashboard" element={<RequireMember><MemberLayout /></RequireMember>}>
-          <Route index element={<Dashboard />} />
+          <Route index element={<Navigate to="/dashboard/ai/workspace" replace />} />
           <Route path="live" element={<LiveRooms />} />
           <Route path="program" element={<ProgramPage />} />
           <Route path="library" element={<LibraryPage />} />

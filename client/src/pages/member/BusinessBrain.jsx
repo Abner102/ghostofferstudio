@@ -180,7 +180,7 @@ function Documents() {
     }
   }, [docs]);
   return (
-    <section className="card space-y-4 p-5">
+    <section id="documents" className="card space-y-4 p-5">
       <h2 className="font-bold">My documents</h2>
       <label className="block text-sm">
         Upload PDF, DOCX, TXT, Markdown, CSV, JSON or XLSX · 5 MiB each

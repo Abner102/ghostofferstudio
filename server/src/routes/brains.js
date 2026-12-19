@@ -72,7 +72,9 @@ memberBrain.put(
     );
     await query(
       `INSERT INTO ai_brains(user_id,profile,memory_enabled,allow_support) VALUES($1,$2,$3,$4)
-    ON CONFLICT(user_id) DO UPDATE SET profile=excluded.profile,memory_enabled=excluded.memory_enabled,allow_support=excluded.allow_support,updated_at=now()`,
+    ON CONFLICT(user_id) DO UPDATE SET profile=excluded.profile||jsonb_build_object(
+      'agent_context',coalesce(ai_brains.profile->'agent_context','{}'::jsonb)),
+      memory_enabled=excluded.memory_enabled,allow_support=excluded.allow_support,updated_at=now()`,
       [req.user.id, data.profile, data.memory_enabled, data.allow_support],
     );
     await audit(req, 'brain.updated', 'account', req.user.id, {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { runAgentWorkerTick } from '../src/services/agent-engine.js';
 import { meterMcp } from '../src/services/studio-billing.js';
 
-export async function offer({ admin, call, asBuyer, alice, registered, query, agent_id }) {
+export async function offer({ admin, call, asBuyer, alice, registered, promotionalBuyer = registered, asPromotionalBuyer = asBuyer, query, agent_id }) {
   const manage = (name = '', ...args) => call(admin.token, '/api/admin/studio' + name, ...args);
   const shop = (name = '', ...args) => asBuyer('member/studio' + name, ...args);
   await asBuyer('admin/studio', undefined, 403);
@@ -27,29 +27,34 @@ export async function offer({ admin, call, asBuyer, alice, registered, query, ag
   await pay('remote');
   assert.equal((await shop()).balance, 0);
   assert.equal((await shop()).passes.length, 1);
+  const originalAssignments = (await query("SELECT code,agent_id FROM studio_plan_agents WHERE code=ANY($1::text[])", [['basic','pro','premium']])).rows;
   for (const code of ['basic', 'pro', 'premium']) {
     const tier = info.plans.find((p) => p.code === code);
-    await manage('/plan', { ...tier, agents: [agent_id], enabled: true, price: 5000, rpm: 100 });
+    await manage('/plan', { ...tier, agents: [agent_id], enabled: true, price: tier.price, rpm: 100 });
   }
   assert.equal((await manage()).paymentControl.enforcement_enabled, true);
   await manage('/payment-control', { enforcement_enabled: false, reason: 'Integration test' });
-  const invoicesBefore = Number((await query('SELECT count(*) n FROM studio_invoices WHERE user_id=$1', [registered.user.id])).rows[0].n);
+  const promoShop = (name = '', ...args) => asPromotionalBuyer('member/studio' + name, ...args);
+  const invoicesBefore = Number((await query('SELECT count(*) n FROM studio_invoices WHERE user_id=$1', [promotionalBuyer.user.id])).rows[0].n);
   let promotionalPass;
   for (const code of ['basic', 'pro', 'premium']) {
-    const promo = await shop('/checkout', { code });
+    const promo = await promoShop('/checkout', { code });
     assert.equal(promo.freeAccess, true, `${code} selection activates without payment`);
-    promotionalPass = (await query("SELECT id,plan,access_source FROM studio_passes WHERE user_id=$1 AND kind='workspace' AND stopped_at IS NULL", [registered.user.id])).rows[0];
+    promotionalPass = (await query("SELECT id,plan,access_source FROM studio_passes WHERE user_id=$1 AND kind='workspace' AND stopped_at IS NULL", [promotionalBuyer.user.id])).rows[0];
     assert.equal(promotionalPass.access_source, 'promotional');
     assert.equal(promotionalPass.plan.code, code);
     assert.equal((await query('SELECT 1 FROM studio_selections WHERE pass_id=$1 AND agent_id=$2', [promotionalPass.id, agent_id])).rowCount, 1);
   }
-  assert.equal((await query('SELECT count(*) n FROM studio_invoices WHERE user_id=$1', [registered.user.id])).rows[0].n, invoicesBefore);
-  assert.equal((await query('SELECT 1 FROM ai_brains WHERE user_id=$1', [registered.user.id])).rowCount, 1);
+  assert.equal((await query('SELECT count(*) n FROM studio_invoices WHERE user_id=$1', [promotionalBuyer.user.id])).rows[0].n, invoicesBefore);
+  assert.equal((await query('SELECT 1 FROM ai_brains WHERE user_id=$1', [promotionalBuyer.user.id])).rowCount, 1);
   await manage('/payment-control', { enforcement_enabled: true, reason: 'Integration test restore' });
-  assert.equal((await shop()).passes.find((p) => p.id === promotionalPass.id).active, true);
-  assert.ok((await shop('/checkout', { code: 'basic' })).authorizationUrl, 'new selection requires checkout after enforcement is enabled');
+  assert.equal((await promoShop()).passes.find((p) => p.id === promotionalPass.id).active, true);
+  assert.ok((await promoShop('/checkout', { code: 'basic' })).authorizationUrl, 'new selection requires checkout after enforcement is enabled');
+  await query("DELETE FROM studio_plan_agents WHERE code=ANY($1::text[])", [['basic','pro','premium']]);
+  for (const item of originalAssignments)
+    await query('INSERT INTO studio_plan_agents(code,agent_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [item.code,item.agent_id]);
   console.log('PASS Basic/Pro/Premium promotional provisioning with OFF; ON requires payment and grandfathers current passes');
-  return { shop, manage, pay };
+  return { shop, manage, pay, buyer: registered, asBuyer };
 }
 
 export async function exercise({ shop, manage, pay, agent_id, call, registered, alice, chat, query }) {

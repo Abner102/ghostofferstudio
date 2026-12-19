@@ -185,13 +185,14 @@ function recommend(task, pool, limit) {
 }
 export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
   const { roster, remaining, rules, extra, active } = data.workforce;
-  const agents = roster.filter((a) => a.enabled);
   const plan = data.passes.find((p) => p.active && p.kind === 'workspace');
+  const agents = plan ? roster.filter((a) => a.enabled) : [];
   const connections = data.accounts.filter((c) => c.status === 'active' && c.agents.includes(agent?.id));
   const [params, setParams] = useSearchParams();
   const threadId = params.get('thread');
   const id = agent && params.get('agent') === agent.id && /^[0-9a-f-]{36}$/i.test(threadId) ? threadId : null;
-  const pick = (thread) => setParams({ agent: agent.id, ...(thread ? { thread } : {}) }, { replace: true });
+  const pick = (thread, specialist = agent?.id) =>
+    setParams(specialist ? { agent: specialist, ...(thread ? { thread } : {}) } : {}, { replace: true });
   const [history, setHistory] = useState(null),
     [query, search] = useState(''),
     [archive, filter] = useState(false),
@@ -206,10 +207,9 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
   const [task, write] = useState(''),
     [docs, attach] = useState([]),
     [plugin, connect] = useState(null);
-  const [businessSetup, setBusinessSetup] = useState(null),
-    [businessAnswer, answerBusiness] = useState(''),
-    [businessBusy, setBusinessBusy] = useState(false),
-    [businessHidden, hideBusinessSetup] = useState(false);
+  const [onboardingStatus, setOnboardingStatus] = useState(''),
+    [routeMessage, setRouteMessage] = useState(''),
+    suppressAutoStart = useRef(false);
   const [team, setTeam] = useState([]),
     [teamMenu, showTeam] = useState(false),
     [listening, listen] = useState(false);
@@ -231,11 +231,12 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
   const suggestions =
     docs.length || plugin || team.length ? [] : recommend(task, teamPool, Math.min(2, rules.teamSize - 1));
   const hasMail = turns.some((t) => t.emails?.some((m) => ['sending', 'sent', 'pending', 'queued'].includes(m.status)));
-  const canWrite = agent && plan && !current?.archived_at && (!id || current) && !offset;
+  const canWrite = plan && !current?.archived_at && (!id || current) && !offset;
   const doing = busy || waiting;
-  const change = (id) => {
+  const change = (threadId, specialist = agent?.id) => {
+    if (!threadId) suppressAutoStart.current = true;
     mic.current?.abort();
-    if (agent) pick(id);
+    pick(threadId, specialist);
     older(0);
     setThread(null);
     stream(null);
@@ -246,47 +247,39 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
     connect(null);
     showTeam(false);
     fail('');
+    setRouteMessage('');
     toggleInfo(false);
     if (scroll.current?.clientWidth < 560) toggleHistory(false);
   };
   useEffect(() => () => mic.current?.abort(), []);
   useEffect(() => {
-    if (!agent || !plan || data.adminWorkspace) return;
+    if (!agent || !plan || id || data.adminWorkspace || suppressAutoStart.current) return;
     let cancelled = false;
-    api(root + 'onboarding')
-      .then((state) => { if (!cancelled) setBusinessSetup(state); })
-      .catch((e) => { if (!cancelled) fail(e.message); });
+    post('initialize', { agent: agent.id }).then((state) => {
+      if (cancelled) return;
+      setOnboardingStatus(state.status || (state.ready ? 'ready' : 'started'));
+      if (state.conversation_id) pick(state.conversation_id);
+    }).catch((e) => { if (!cancelled) fail(e.message); });
     return () => { cancelled = true; };
-  }, [agent?.id, plan?.id, data.adminWorkspace]);
-  async function continueBusinessSetup(skip = false) {
-    if (!businessSetup || businessBusy) return;
-    if (!skip && !businessAnswer.trim()) {
-      fail('Write a short answer or skip this question.');
-      return;
-    }
-    setBusinessBusy(true);
-    fail('');
+  }, [agent?.id, plan?.id, id, data.adminWorkspace]);
+  async function finishOnboarding(skipped = false) {
+    if (!agent || busy) return;
+    lock(true);
     try {
-      const state = await post('onboarding', {
-        step: businessSetup.step,
-        answer: businessAnswer,
-        skip,
-      });
-      setBusinessSetup(state);
-      answerBusiness('');
-      await load();
+      const state = await post('onboarding/complete', { agent: agent.id, skipped });
+      setOnboardingStatus(state.status);
+      refresh();
     } catch (e) {
       fail(e.message);
     } finally {
-      setBusinessBusy(false);
+      lock(false);
     }
   }
   useEffect(() => {
-    if (!agent) return;
     const c = new AbortController();
     const t = setTimeout(
       () =>
-        api(root + 'threads?' + new URLSearchParams({ agent: agent.id, q: query, archive: Number(archive), skip }), {
+        api(root + 'threads?' + new URLSearchParams({ q: query, archive: Number(archive), skip }), {
           signal: c.signal,
         })
           .then(setHistory)
@@ -299,7 +292,7 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
       clearTimeout(t);
       c.abort();
     };
-  }, [query, archive, skip, agent?.id, revision]);
+  }, [query, archive, skip, revision]);
   useEffect(() => {
     if (!id) return;
     const c = new AbortController();
@@ -327,6 +320,10 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
       c.abort();
     };
   }, [id, revision, offset, hasMail]);
+  useEffect(() => {
+    if (current?.turns?.some((turn) => turn.onboarding) && !['ready', 'skipped'].includes(onboardingStatus))
+      setOnboardingStatus((value) => value || 'learning');
+  }, [current?.id, current?.turns?.length]);
   useEffect(() => {
     if (!job || job.source !== 'website') return;
     const c = new AbortController();
@@ -402,7 +399,7 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
       return;
     }
     const payload = {
-      agent: agent.id,
+      agent: agent?.id,
       conversation_id: id || undefined,
       task: message,
       documents: repeat ? repeat.documents || [] : docs.map((d) => d.id),
@@ -415,8 +412,15 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
     perform(async () => {
       mic.current?.abort();
       const result = await post('send', { ...payload, request_key: retry.current.id });
+      if (result.clarification || result.unavailable) {
+        retry.current = null;
+        setRouteMessage(result.clarification || result.unavailable);
+        return;
+      }
       retry.current = null;
-      pick(result.conversation_id);
+      setRouteMessage('');
+      pick(result.conversation_id, result.agent_id || agent?.id);
+      if (current?.turns?.some((turn) => turn.onboarding)) setOnboardingStatus('learning');
       if (scroll.current?.clientWidth < 560) toggleHistory(false);
       filter(false);
       page(0);
@@ -472,8 +476,7 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
             icon={History}
             caption="My conversations"
             label="My conversations"
-            disabled={!agent}
-            aria-expanded={!!agent && showHistory}
+            aria-expanded={showHistory}
             onClick={() => {
               toggleHistory(!showHistory);
               toggleInfo(false);
@@ -482,28 +485,15 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
           <Button
             icon={Plus}
             label="New chat"
-            disabled={!agent || busy}
+            disabled={busy}
             onClick={() => {
-              change(null);
+              change(null, null);
               filter(false);
               search('');
               page(0);
             }}
           />
-          {agent && (
-            <select
-              aria-label="Working with"
-              value={agent.id}
-              disabled={busy}
-              onChange={(e) => chooseAgent(e.target.value)}
-            >
-              {agents.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-          )}
+          {agent && <span className="gc-specialist">{agent.name}</span>}
           <Button
             icon={PanelRight}
             label="Intelligence panel"
@@ -515,8 +505,29 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
           />
         </header>
         <div className="gc-grid">
-          {showHistory && agent && (
+          {showHistory && (
             <aside className="gc-history">
+              <button onClick={() => { suppressAutoStart.current = true; change(null, null); }}>
+                <Plus size={15} /> New Chat
+              </button>
+              <Link to="/dashboard/ai/agents">My Agents</Link>
+              <nav aria-label="My AI agents">
+                {agents.map((a) => (
+                <button key={a.id} type="button" aria-current={agent?.id === a.id ? 'page' : undefined}
+                    onClick={() => { suppressAutoStart.current = false; chooseAgent(a.id); }}>
+                    <Sparkles size={14} /> {a.name}
+                    {a.execution_status === 'active' ? '' : ` · ${a.execution_status.replaceAll('_', ' ')}`}
+                  </button>
+                ))}
+              </nav>
+              <nav aria-label="Workspace tools">
+                <Link to="/dashboard/ai/brain">My AI Brain</Link>
+                <Link to="/dashboard/ai/brain#documents">Files and knowledge</Link>
+                <Link to="/dashboard/ai/activity">Tasks and briefings</Link>
+                <Link to="/dashboard/ai/plans">Subscription</Link>
+                <Link to="/dashboard/ai/settings">Settings</Link>
+              </nav>
+              <strong>Recent Conversations</strong>
               <label className="gc-row">
                 <Search size={16} />
                 <input
@@ -546,12 +557,12 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
                 ))}
               </div>
               <nav>
-                {history?.items.map((h) => (
+                    {history?.items.map((h) => (
                   <button key={h.id} disabled={busy} aria-current={id === h.id} onClick={() => {
                       if(id===h.id){refresh();toggleHistory(false)}
-                      else change(h.id)
+                      else change(h.id,h.agent_id)
                     }}>
-                    {h.title}
+                    {h.title}<small>{h.agent_name}</small>
                   </button>
                 ))}
                 {history && !history.items.length && (
@@ -615,6 +626,15 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
             </aside>
           )}
           <div className="gc-main">
+            {current?.turns?.some((turn) => turn.onboarding) && !['ready', 'skipped'].includes(onboardingStatus) && (
+              <div className="gc-onboarding-status" role="status">
+                <span>Agent setup · {onboardingStatus === 'started' ? 'Starting conversation' : 'Learning your business'}</span>
+                <div className="gc-row">
+                  <button disabled={busy} onClick={() => finishOnboarding(true)}>Skip setup</button>
+                  <button disabled={busy} onClick={() => finishOnboarding(false)}>Mark agent ready</button>
+                </div>
+              </div>
+            )}
             {current && (
               <div className="gc-row gc-title">
                 <strong>{current.title}</strong>
@@ -636,81 +656,36 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
                 follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 95;
               }}
             >
-              {atHome && businessSetup && businessSetup.status !== 'complete' && !businessHidden ? (
-                <div className="gc-welcome gc-onboarding">
-                  <span><Sparkles size={28} /></span>
-                  <small>BUSINESS SETUP · {businessSetup.step + 1} OF {businessSetup.total}</small>
-                  <h2>Welcome to Ghost Offers Studio</h2>
-                  <p>Let’s get your business AI ready. Your answers are saved privately to My Business, and you can edit them any time.</p>
-                  <div className="gc-onboarding-question" role="group" aria-label="Business onboarding question">
-                    <strong>{businessSetup.question}</strong>
-                    <textarea
-                      aria-label="Your answer"
-                      value={businessAnswer}
-                      maxLength={2000}
-                      rows={3}
-                      placeholder="A short answer is fine. You can skip anything you do not know yet."
-                      onChange={(e) => answerBusiness(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); continueBusinessSetup(); } }}
-                    />
-                    <div className="gc-row">
-                      <button className="gc-onboarding-next" disabled={businessBusy || !businessAnswer.trim()} onClick={() => continueBusinessSetup()}>
-                        {businessBusy ? 'Saving…' : 'Save and continue'}
-                      </button>
-                      <button disabled={businessBusy} onClick={() => continueBusinessSetup(true)}>Skip question</button>
-                      <button disabled={businessBusy} onClick={() => hideBusinessSetup(true)}>Start chatting now</button>
-                    </div>
-                  </div>
-                  <progress max={businessSetup.total} value={businessSetup.step} aria-label="Business setup progress" />
-                  <Link to="/dashboard/ai/brain">Review My Business information</Link>
-                </div>
-              ) : atHome ? (
+              {atHome ? (
                 <div className="gc-welcome">
                   <span>
                     <Sparkles size={28} />
                   </span>
                   <small>GHOST INTELLIGENCE</small>
-                  <h2>{businessSetup?.status === 'complete' ? 'Your business AI is ready!' : agent ? 'What can I help you with?' : 'Choose your assistant'}</h2>
-                  <p>
-                    {agent
-                      ? agent.name + ' · ' + (agent.specialty || 'Personal assistant')
-                      : 'Activate an authorised agent to start a conversation.'}
-                  </p>
-                  {!agent ? (
-                    <Link to="/dashboard/agents">Manage agents →</Link>
-                  ) : (
-                    <>
-                    {businessSetup?.status !== 'complete' && businessSetup && (
-                      <button onClick={() => hideBusinessSetup(false)}>Continue business setup</button>
-                    )}
-                    {plan && (
-                      <div className="gc-row">
-                        <Button
-                          icon={Mail}
-                          label="Draft an email"
-                          caption="Draft an email"
-                          onClick={() => prompt('Draft an email about ')}
-                        />
-                        <Button
-                          icon={FileText}
-                          label="Prepare a report"
-                          caption="Prepare a report"
-                          onClick={() => prompt('Prepare a report with key findings and next steps for ')}
-                        />
-                        <Button
-                          icon={CalendarClock}
-                          label="Plan my day"
-                          caption="Plan my day"
-                          onClick={() =>
-                            prompt(
-                              'Use my business priorities to plan my day. Flag assumptions and decisions I need to make.',
-                            )
-                          }
-                        />
-                      </div>
-                    )
-                    }
-                    </>
+                  <h2>{agent ? 'What can I help you with?' : 'Welcome to your AI Workspace'}</h2>
+                  <p>{agent
+                    ? agent.name + ' · ' + (agent.specialty || 'Business assistant')
+                    : 'Your business assistants are ready. What would you like to work on today?'}</p>
+                  {!agent && !!agents.length && (
+                    <div className="gc-agent-suggestions" aria-label="Available specialists">
+                      {agents.map((specialist) => (
+                        <button key={specialist.id} className="gc-agent-suggestion" onClick={() => {
+                          suppressAutoStart.current = false;
+                          chooseAgent(specialist.id);
+                        }}>
+                          <Sparkles size={16} />
+                          <span><strong>{specialist.name}</strong><small>{specialist.specialty || specialist.description}</small></span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {routeMessage && <p className="gc-route-message" role="status">{routeMessage}</p>}
+                  {agent && plan && (
+                    <div className="gc-row">
+                      <Button icon={Mail} label="Draft an email" caption="Draft an email" onClick={() => prompt('Draft an email about ')} />
+                      <Button icon={FileText} label="Prepare a report" caption="Prepare a report" onClick={() => prompt('Prepare a report with key findings and next steps for ')} />
+                      <Button icon={CalendarClock} label="Plan my day" caption="Plan my day" onClick={() => prompt('Use my business priorities to plan my day. Flag assumptions and decisions I need to make.')} />
+                    </div>
                   )}
                 </div>
               ) : !current ? (
@@ -732,7 +707,7 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
                     const partial = t.id === activeFrame?.id ? activeFrame : null;
                     return (
                       <article key={t.id}>
-                        <div className="gc-user">{t.message}</div>
+                        {t.message && <div className="gc-user">{t.message}</div>}
                         {!!t.documents?.length && <small>{t.documents.length} attached documents</small>}
                         {p && <Progress project={p} {...{ decide, busy }} />}
                         <div className="gc-by">
@@ -863,7 +838,7 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
                 Stop generation
               </button>
             )}
-            {agent && !plan ? (
+            {!plan ? (
               <Link className="gc-notice" to="/dashboard/ai/plans">
                 Choose a Workspace plan to chat →
               </Link>
@@ -872,7 +847,7 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
             ) : (
               canWrite && (
                 <div className="gc-compose">
-                  {!!suggestions.length && !teamMenu && (
+                  {agent && !!suggestions.length && !teamMenu && (
                     <div className="gc-row">
                       <small>Suggested</small>
                       {suggestions.map((a) => (
@@ -889,7 +864,7 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
                       ))}
                     </div>
                   )}
-                  {teamMenu && (
+                  {agent && teamMenu && (
                     <div className="gc-options">
                       <p>
                         {agent.name} coordinates. Choose up to {rules.teamSize - 1} specialists. Each uses credits and a
@@ -934,7 +909,7 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
                     rows={2}
                     value={task}
                     maxLength={team.length ? 5000 : 12000}
-                    placeholder={'Message ' + agent.name + '…'}
+                    placeholder={agent ? 'Message ' + agent.name + '…' : 'Message your AI Workspace…'}
                     disabled={busy}
                     onChange={(e) => write(e.target.value)}
                     onKeyDown={(e) => {
@@ -950,7 +925,7 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
                     }}
                   />
                   <div className="gc-row gc-bar">
-                    {agent.share_brain && (
+                    {agent?.share_brain && (
                       <Button
                         icon={Paperclip}
                         label="Attach documents"
@@ -958,7 +933,7 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
                         onClick={() => edit('documents')}
                       />
                     )}
-                    {!!teamPool.length && rules.teamSize > 1 && (
+                    {agent && !!teamPool.length && rules.teamSize > 1 && (
                       <Button
                         icon={Users}
                         label="Choose collaborators"
@@ -967,8 +942,8 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
                         onClick={() => showTeam(!teamMenu)}
                       />
                     )}
-                    {agent.share_brain && <Button icon={Brain} label="Business Brain" onClick={() => edit('memory')} />}
-                    {!!connections.length && (
+                    {agent?.share_brain && <Button icon={Brain} label="Business Brain" onClick={() => edit('memory')} />}
+                    {agent && !!connections.length && (
                       <Button
                         icon={PlugZap}
                         label="Use integration"
@@ -976,7 +951,7 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
                         onClick={() => edit('plugin')}
                       />
                     )}
-                    {rules.automations && (
+                    {agent && rules.automations && (
                       <Button icon={CalendarClock} label="Schedule briefing" onClick={() => edit('schedule')} />
                     )}
                     {Speech && (
@@ -1007,9 +982,9 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
               <small className="gc-notice">
                 {listening
                   ? 'Listening…'
-                  : agent.share_brain
+                  : agent?.share_brain
                     ? 'Business Brain connected'
-                    : 'Business Brain sharing off'}{' '}
+                    : agent ? 'Business Brain sharing off' : 'Your request will be matched to an available specialist'}{' '}
                 · Verify important details before acting.
               </small>
             )}

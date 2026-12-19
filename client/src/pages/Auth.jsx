@@ -65,7 +65,7 @@ export function Login() {
       if(u.mfa){enter('');setBusy(false);return;}
       if(u.role==='main_admin'){navigate('/operations',{replace:true});return;}
       const back = location.state?.from;
-      navigate(back && (back.startsWith('/oauth/authorize') || (u.role !== 'super_admin' && u.onboardingStep === 'complete')) ? back : homePathFor(u), { replace: true });
+      navigate(back?.startsWith('/oauth/authorize') ? back : homePathFor(u), { replace: true });
     } catch (err) {
       setError(err.message);
       setBusy(false);

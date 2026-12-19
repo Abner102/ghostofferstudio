@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { handleAgentSubscriptionWebhook } from '../src/services/agent-billing.js';
 import { syncYoutube } from '../src/services/youtube-live.js';
@@ -23,6 +23,11 @@ export async function identityAndLive({ base, call, connect, query, admin, alice
   );
   const buyer = registered.token;
   const asBuyer = (url, ...args) => call(buyer, '/api/' + url, ...args);
+  const workspaceAccount = { email: 'workspace-buyer@example.com', password: 'Strong-Test-123' };
+  const workspaceBuyer = await call('', '/api/auth/register', {
+    ...workspaceAccount, fullName: 'Workspace Buyer', whatsapp: '+2348095551235', confirmPassword: workspaceAccount.password,
+  }, 201);
+  const asWorkspaceBuyer = (url, ...args) => call(workspaceBuyer.token, '/api/' + url, ...args);
   await query("INSERT INTO memberships (user_id,tier,status,source) VALUES ($1,'vip','active','admin')", [bob.id]);
   await edit({
     status: 'published',
@@ -68,7 +73,38 @@ export async function identityAndLive({ base, call, connect, query, admin, alice
   try {
     const agent_id = id;
     const { offer, exercise } = await import('./studio.js');
-    const services = await offer({ admin, call, asBuyer, alice, registered, query, agent_id });
+    const services = await offer({ admin, call, asBuyer, alice, registered, promotionalBuyer: workspaceBuyer, asPromotionalBuyer: asWorkspaceBuyer, query, agent_id });
+    const setup = await call(workspaceBuyer.token, '/api/member/studio/chat/initialize', { agent: id }, 202);
+    const repeatedSetup = await call(workspaceBuyer.token, '/api/member/studio/chat/initialize', { agent: id }, 200);
+    assert.equal(repeatedSetup.id, setup.id, 'opening an agent twice does not duplicate onboarding');
+    assert.equal(repeatedSetup.conversation_id, setup.conversation_id);
+    await query("UPDATE ai_agent_executions SET status='succeeded',result_data='{}'::jsonb,finished_at=now() WHERE id=$1", [setup.id]);
+    const answer = await call(workspaceBuyer.token, '/api/member/studio/chat/send', {
+      agent: id, conversation_id: setup.conversation_id, request_key: randomUUID(),
+      task: 'My company is North Star Bakery. We sell bread and cakes to local families.',
+    }, 202);
+    const { rows: [savedBrain] } = await query('SELECT profile FROM ai_brains WHERE user_id=$1', [workspaceBuyer.user.id]);
+    assert.match(savedBrain.profile.agent_context['integration-planner'], /North Star Bakery/);
+    await call(workspaceBuyer.token, '/api/member/brain', {
+      profile: { company: 'North Star Bakery' }, memory_enabled: true, allow_support: false,
+    }, 200, 'PUT');
+    const { rows: [preservedBrain] } = await query('SELECT profile FROM ai_brains WHERE user_id=$1', [workspaceBuyer.user.id]);
+    assert.match(preservedBrain.profile.agent_context['integration-planner'], /North Star Bakery/);
+    const { rows: [savedInterview] } = await query('SELECT interview FROM ai_agent_subscriptions WHERE user_id=$1 AND agent_id=$2', [workspaceBuyer.user.id, id]);
+    assert.equal(savedInterview.interview.onboarding_status, 'learning');
+    await call(workspaceBuyer.token, '/api/member/studio/chat/onboarding/complete', { agent: id }, 200);
+    assert.equal((await call(workspaceBuyer.token, '/api/member/studio/chat/initialize', { agent: id }, 200)).ready, true);
+    const routed = await call(workspaceBuyer.token, '/api/member/studio/chat/send', {
+      request_key: randomUUID(), task: 'Prepare a campaign for my bakery.',
+    }, 202);
+    assert.equal(routed.agent_id, id, 'an unassigned prompt routes to the entitled agent using its plan and setup');
+    const clarification = await call(workspaceBuyer.token, '/api/member/studio/chat/send', {
+      request_key: randomUUID(), task: 'Help with my business.',
+    }, 200);
+    assert.ok(clarification.clarification, 'an ambiguous prompt asks for more detail');
+    await call(workspaceBuyer.token, '/api/member/studio/chat/stop', { id: routed.id }, 200);
+    await call(workspaceBuyer.token, '/api/member/studio/chat/stop', { id: answer.id }, 200);
+    await query("UPDATE studio_passes SET stopped_at=now() WHERE user_id=$1 AND kind='workspace' AND access_source='promotional'", [workspaceBuyer.user.id]);
     const chat = await connect(registered, '/mcp');
     const claude = await connect(registered, '/api/mcp/claude');
     assert.deepEqual((await chat('list_available_agents')).items, []);

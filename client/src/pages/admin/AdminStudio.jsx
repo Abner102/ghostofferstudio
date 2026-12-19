@@ -252,8 +252,7 @@ function Plan({ data, initial, act, busy }) {
       {form.kind === 'workspace' && (
         <>
           <p className="text-sm">
-            Eligible agents · customers may choose up to {form.agent_limit} from this list. Only published listings are
-            selectable at checkout.
+            Plan specialists · published agents from this list are provisioned automatically for customers, up to the {form.agent_limit}-agent plan limit.
           </p>
           <Checks
             list={data.agents.map((a) => [a.id, a.name + ' · ' + a.status])}

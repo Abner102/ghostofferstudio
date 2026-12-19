@@ -1,5 +1,19 @@
 # CHANGELOG.md - Development Milestones and Changes
 
+## Automatic specialist access and request routing
+
+- Workspace checkout now provisions the plan's included agents automatically; the customer no longer chooses an install roster.
+- The welcome page lists entitled specialists and accepts requests in one central composer without a preselected agent.
+- Added backend routing against the authorized specialists' pinned setup prompts and source files, with clarification for ambiguous requests and a plan-access explanation when the matching capability is unavailable.
+- Search and recent conversation navigation now span the customer's entitled specialists. Added route, clarification, and authorization integration coverage.
+
+## Chat-first customer workspace and agent initialization
+
+- Route completed customer logins and `/dashboard` directly to the ChatGPT-style AI Workspace; keep account onboarding routes unchanged.
+- Added the requested in-chat navigation for agents, conversations, Brain, files, tasks, subscription and settings.
+- First opening of a provisioned agent now queues an idempotent real model response grounded in its pinned setup-folder instructions. Customer answers are stored in that customer's Business Brain context and agent memory; onboarding can be skipped or marked ready.
+- Preserve per-agent onboarding context when customers update their shared Brain profile. Added file-level integration coverage for initialization deduplication, answer persistence, completion, and the existing workspace task flow.
+
 ## Subscription payment enforcement control
 
 - Added a database-backed Super Admin switch that controls Workspace plan checkout on the server.

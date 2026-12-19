@@ -106,6 +106,6 @@ export function homePathFor(user) {
     case 'membership': return '/membership';
     case 'program_intro': return '/program-intro';
     case 'vip_welcome': return '/vip-welcome';
-    default: return '/dashboard';
+    default: return '/dashboard/ai/workspace';
   }
 }
