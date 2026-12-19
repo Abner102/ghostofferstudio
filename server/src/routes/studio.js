@@ -256,6 +256,12 @@ adminStudio.get(
       providers: await enabledProviders(),
       models: models.map((m) => ({ ...m, configured: !!modelCredentials(m) })),
       policy: await one('SELECT * FROM studio_policy'),
+      paymentControl: await one('SELECT enforcement_enabled,updated_by,updated_at,reason FROM studio_payment_control WHERE singleton=true'),
+      paymentControlAudit: await rows(`SELECT a.previous_enabled,a.new_enabled,a.reason,a.created_at,u.email AS admin
+        FROM studio_payment_control_audit a LEFT JOIN users u ON u.id=a.admin_id ORDER BY a.created_at DESC LIMIT 50`),
+      promotionalAccounts: await rows(`SELECT DISTINCT ON (u.id) u.id,u.email,p.plan->>'name' AS plan,p.ends,p.created_at
+        FROM studio_passes p JOIN users u ON u.id=p.user_id WHERE p.kind='workspace' AND p.access_source='promotional'
+        AND p.starts<=now() AND p.ends>now() AND p.stopped_at IS NULL ORDER BY u.id,p.created_at DESC`),
       plugins: await catalog(),
       agents: await rows(
         'SELECT id,name,specialty,status,currency,price_minor,sales_mode,addon_price,studio_models,integrations,use_cases,instructions_public FROM ai_agents ORDER BY name',
@@ -273,6 +279,22 @@ adminStudio.get(
     });
   }),
 );
+post(adminStudio, '/payment-control', z.object({
+  enforcement_enabled: z.boolean(), reason: z.string().trim().max(500).default(''),
+}), async (d, u, req) => {
+  const result = await withTransaction(async (c) => {
+    const { rows: [old] } = await c.query('SELECT enforcement_enabled FROM studio_payment_control WHERE singleton=true FOR UPDATE');
+    if (!old) throw notFound('Payment control setting is unavailable.');
+    if (old.enforcement_enabled === d.enforcement_enabled) return { changed: false, enforcement_enabled: old.enforcement_enabled };
+    await c.query('UPDATE studio_payment_control SET enforcement_enabled=$1,updated_by=$2,updated_at=now(),reason=$3 WHERE singleton=true',
+      [d.enforcement_enabled, u.id, d.reason || null]);
+    await c.query('INSERT INTO studio_payment_control_audit(previous_enabled,new_enabled,admin_id,reason) VALUES($1,$2,$3,$4)',
+      [old.enforcement_enabled, d.enforcement_enabled, u.id, d.reason || null]);
+    return { changed: true, previous_enabled: old.enforcement_enabled, enforcement_enabled: d.enforcement_enabled };
+  });
+  if (result.changed) await audit(req, 'studio.payment_enforcement', 'studio_payment_control', null, result);
+  return result;
+});
 const plan = z.object({
   code,
   name,

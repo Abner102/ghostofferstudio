@@ -206,6 +206,10 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
   const [task, write] = useState(''),
     [docs, attach] = useState([]),
     [plugin, connect] = useState(null);
+  const [businessSetup, setBusinessSetup] = useState(null),
+    [businessAnswer, answerBusiness] = useState(''),
+    [businessBusy, setBusinessBusy] = useState(false),
+    [businessHidden, hideBusinessSetup] = useState(false);
   const [team, setTeam] = useState([]),
     [teamMenu, showTeam] = useState(false),
     [listening, listen] = useState(false);
@@ -246,6 +250,37 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
     if (scroll.current?.clientWidth < 560) toggleHistory(false);
   };
   useEffect(() => () => mic.current?.abort(), []);
+  useEffect(() => {
+    if (!agent || !plan || data.adminWorkspace) return;
+    let cancelled = false;
+    api(root + 'onboarding')
+      .then((state) => { if (!cancelled) setBusinessSetup(state); })
+      .catch((e) => { if (!cancelled) fail(e.message); });
+    return () => { cancelled = true; };
+  }, [agent?.id, plan?.id, data.adminWorkspace]);
+  async function continueBusinessSetup(skip = false) {
+    if (!businessSetup || businessBusy) return;
+    if (!skip && !businessAnswer.trim()) {
+      fail('Write a short answer or skip this question.');
+      return;
+    }
+    setBusinessBusy(true);
+    fail('');
+    try {
+      const state = await post('onboarding', {
+        step: businessSetup.step,
+        answer: businessAnswer,
+        skip,
+      });
+      setBusinessSetup(state);
+      answerBusiness('');
+      await load();
+    } catch (e) {
+      fail(e.message);
+    } finally {
+      setBusinessBusy(false);
+    }
+  }
   useEffect(() => {
     if (!agent) return;
     const c = new AbortController();
@@ -601,13 +636,41 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
                 follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 95;
               }}
             >
-              {atHome ? (
+              {atHome && businessSetup && businessSetup.status !== 'complete' && !businessHidden ? (
+                <div className="gc-welcome gc-onboarding">
+                  <span><Sparkles size={28} /></span>
+                  <small>BUSINESS SETUP · {businessSetup.step + 1} OF {businessSetup.total}</small>
+                  <h2>Welcome to Ghost Offers Studio</h2>
+                  <p>Let’s get your business AI ready. Your answers are saved privately to My Business, and you can edit them any time.</p>
+                  <div className="gc-onboarding-question" role="group" aria-label="Business onboarding question">
+                    <strong>{businessSetup.question}</strong>
+                    <textarea
+                      aria-label="Your answer"
+                      value={businessAnswer}
+                      maxLength={2000}
+                      rows={3}
+                      placeholder="A short answer is fine. You can skip anything you do not know yet."
+                      onChange={(e) => answerBusiness(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); continueBusinessSetup(); } }}
+                    />
+                    <div className="gc-row">
+                      <button className="gc-onboarding-next" disabled={businessBusy || !businessAnswer.trim()} onClick={() => continueBusinessSetup()}>
+                        {businessBusy ? 'Saving…' : 'Save and continue'}
+                      </button>
+                      <button disabled={businessBusy} onClick={() => continueBusinessSetup(true)}>Skip question</button>
+                      <button disabled={businessBusy} onClick={() => hideBusinessSetup(true)}>Start chatting now</button>
+                    </div>
+                  </div>
+                  <progress max={businessSetup.total} value={businessSetup.step} aria-label="Business setup progress" />
+                  <Link to="/dashboard/ai/brain">Review My Business information</Link>
+                </div>
+              ) : atHome ? (
                 <div className="gc-welcome">
                   <span>
                     <Sparkles size={28} />
                   </span>
                   <small>GHOST INTELLIGENCE</small>
-                  <h2>{agent ? 'What can I help you with?' : 'Choose your assistant'}</h2>
+                  <h2>{businessSetup?.status === 'complete' ? 'Your business AI is ready!' : agent ? 'What can I help you with?' : 'Choose your assistant'}</h2>
                   <p>
                     {agent
                       ? agent.name + ' · ' + (agent.specialty || 'Personal assistant')
@@ -616,7 +679,11 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
                   {!agent ? (
                     <Link to="/dashboard/agents">Manage agents →</Link>
                   ) : (
-                    plan && (
+                    <>
+                    {businessSetup?.status !== 'complete' && businessSetup && (
+                      <button onClick={() => hideBusinessSetup(false)}>Continue business setup</button>
+                    )}
+                    {plan && (
                       <div className="gc-row">
                         <Button
                           icon={Mail}
@@ -642,6 +709,8 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
                         />
                       </div>
                     )
+                    }
+                    </>
                   )}
                 </div>
               ) : !current ? (

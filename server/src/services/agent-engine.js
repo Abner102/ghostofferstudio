@@ -55,7 +55,7 @@ export async function agentDetailsForMember(agentId, userId) {
   return rows[0] || null;
 }
 
-async function validateAnswers(agentId, userId, client) {
+async function validateAnswers(agentId, userId, client, planAssignment = false) {
   const q = await client.query(
     `SELECT qn.id AS questionnaire_id, qn.status, q.id, q.field_type, q.title, q.is_required, q.answer_options, q.validation, q.conditional_visibility
        FROM ai_agent_questionnaires qn LEFT JOIN ai_agent_questions q ON q.questionnaire_id = qn.id
@@ -63,6 +63,9 @@ async function validateAnswers(agentId, userId, client) {
   );
   const published = q.rows.filter((row) => row.status === 'published');
   if (!published.length) return {};
+  // Workspace templates are installed and usable automatically. Their setup
+  // guidance is part of the conversation, so a legacy form must not block chat.
+  if (planAssignment) return {};
   const questionnaireId = published[0].questionnaire_id;
   const { rows } = await client.query('SELECT answers FROM ai_agent_responses WHERE user_id = $1 AND agent_id = $2 AND questionnaire_id = $3', [userId, agentId, questionnaireId]);
   const answers = rows[0]?.answers || {};
@@ -117,7 +120,7 @@ export async function enqueueAgentExecution({ userId, agentId, source, task, cha
         if(docs.rowCount!==chat.documents.length)throw forbidden('Choose ready documents from your library.');
       }
     }
-    const answers = await validateAnswers(agentId, userId, client);
+    const answers = await validateAnswers(agentId, userId, client, subscription.plan_assignment);
     if (conversation_id) {
       const {rowCount}=await client.query('UPDATE ai_conversations SET updated_at=now() WHERE id=$1 AND user_id=$2 AND agent_id=$3 AND archived_at IS NULL',[conversation_id,userId,agentId]);
       if (!rowCount) throw notFound('Conversation not found.');

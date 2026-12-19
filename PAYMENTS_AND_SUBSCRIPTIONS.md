@@ -247,6 +247,12 @@ Ghost Offers Studio implements a comprehensive payment and subscription system w
 
 ## AI WORKSPACE PLANS
 
+### Global payment enforcement
+
+The Super Admin Subscription Management page includes a persisted **Subscription & Payment Control** setting. Its authoritative value is read by the server's Workspace checkout service. When enabled, Workspace plan purchases use Paystack and are activated only after trusted transaction verification. When disabled, Basic, Pro and Premium selections create a time-limited promotional Workspace pass without initiating Paystack or recording a paid invoice. Each pass still uses the chosen plan's agent assignments, model tier, usage limits and permissions.
+
+Promotional subscriptions are grandfathered through their existing expiry if enforcement is re-enabled; the next selection or renewal requires payment. This policy preserves current sessions and workspaces. Super Admins can see active promotional accounts and the setting change audit log. Promotional access is distinguished on `studio_passes.access_source`; setting history is recorded in `studio_payment_control_audit`.
+
 ### Plan Structure
 
 **Table:** `studio_plans`

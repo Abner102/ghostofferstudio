@@ -498,7 +498,8 @@ export default function AdminStudio() {
   const [data, set] = useState(null),
     [error, fail] = useState(''),
     [busy, lock] = useState(false),
-    [key, choose] = useState('');
+    [key, choose] = useState(''),
+    [reason, setReason] = useState('');
   const toast = useToast();
   async function load() {
     try {
@@ -585,6 +586,44 @@ export default function AdminStudio() {
         </Link>
       </nav>
       <ErrorBox error={error} />
+      <section className="card space-y-4 p-5" aria-labelledby="payment-control-title">
+        <div>
+          <h2 id="payment-control-title" className="text-lg font-bold">Subscription &amp; Payment Control</h2>
+          <p className="text-sm">Subscription &amp; Payment Enforcement</p>
+          <p className="mt-2 text-sm font-semibold">Current Status: {data.paymentControl.enforcement_enabled ? 'Payment Required' : 'Free Access Enabled'}</p>
+          <p className="mt-1 text-sm">{data.paymentControl.enforcement_enabled
+            ? 'Payment enforcement is enabled. Customers must complete payment before receiving paid subscription access.'
+            : 'Payment enforcement is disabled. Customers can select any subscription plan and access its corresponding agents without payment.'}</p>
+        </div>
+        <label className="flex items-center gap-3 font-semibold">
+          <input type="checkbox" checked={data.paymentControl.enforcement_enabled} disabled={busy}
+            onChange={(e) => {
+              const enabled = e.target.checked;
+              const message = enabled
+                ? 'Enable payment enforcement? Existing promotional subscriptions remain active until their current term ends; new plan selections will require payment.'
+                : 'Disable payment enforcement? Customers can activate plans without payment, with each plan’s limits and agent allocation still enforced.';
+              if (window.confirm(message)) act('payment-control', { enforcement_enabled: enabled, reason });
+            }} />
+          PAYMENT ENFORCEMENT {data.paymentControl.enforcement_enabled ? 'ON' : 'OFF'}
+        </label>
+        <label className="block max-w-xl text-sm">Reason for change (optional)
+          <input className="input mt-1" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </label>
+        <details>
+          <summary className="cursor-pointer text-sm font-semibold">Affected promotional accounts ({data.promotionalAccounts.length})</summary>
+          <p className="my-2 text-xs">When enforcement is turned back on, active promotional subscriptions are grandfathered until their listed expiry. No workspace, conversation, Brain, agent, session, or history is removed.</p>
+          <ul className="max-h-48 space-y-1 overflow-auto text-sm">
+            {data.promotionalAccounts.map((a) => <li key={a.id}>{a.email} · {a.plan} · ends {new Date(a.ends).toLocaleDateString()}</li>)}
+            {!data.promotionalAccounts.length && <li>No active promotional accounts.</li>}
+          </ul>
+        </details>
+        <details>
+          <summary className="cursor-pointer text-sm font-semibold">Recent setting changes ({data.paymentControlAudit.length})</summary>
+          <ul className="max-h-48 space-y-1 overflow-auto text-sm">
+            {data.paymentControlAudit.map((a, i) => <li key={i}>{a.previous_enabled ? 'ON' : 'OFF'} → {a.new_enabled ? 'ON' : 'OFF'} · {a.admin || 'Former admin'} · {new Date(a.created_at).toLocaleString()}{a.reason ? ` · ${a.reason}` : ''}</li>)}
+          </ul>
+        </details>
+      </section>
       {['plans', 'credits'].includes(tab) && (
         <>
           {pick(plans, 'Create New Plan')}

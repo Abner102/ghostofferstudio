@@ -19,6 +19,26 @@ ALTER TABLE studio_passes ADD COLUMN IF NOT EXISTS remote_executions int NOT NUL
 ALTER TABLE agent_billing_records ADD COLUMN IF NOT EXISTS is_addon boolean NOT NULL DEFAULT false;
 ALTER TABLE studio_passes ADD COLUMN IF NOT EXISTS cancelled_at timestamptz;
 ALTER TABLE studio_passes ADD COLUMN IF NOT EXISTS grace_until timestamptz;
+ALTER TABLE studio_passes ADD COLUMN IF NOT EXISTS access_source text NOT NULL DEFAULT 'paid'
+  CHECK(access_source IN ('paid','promotional','trial','admin'));
+CREATE TABLE IF NOT EXISTS studio_payment_control (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+  enforcement_enabled boolean NOT NULL DEFAULT true,
+  updated_by uuid REFERENCES users ON DELETE SET NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  reason text
+);
+INSERT INTO studio_payment_control(singleton,enforcement_enabled) VALUES(true,true) ON CONFLICT DO NOTHING;
+ALTER TABLE studio_payment_control ENABLE ROW LEVEL SECURITY;
+CREATE TABLE IF NOT EXISTS studio_payment_control_audit (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  previous_enabled boolean NOT NULL,
+  new_enabled boolean NOT NULL,
+  admin_id uuid REFERENCES users ON DELETE SET NULL,
+  reason text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE studio_payment_control_audit ENABLE ROW LEVEL SECURITY;
 ALTER TABLE studio_invoices ADD COLUMN IF NOT EXISTS refund_status text;
 ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS sales_mode text DEFAULT 'individual' CHECK(sales_mode IN ('individual','addon','exclusive','hidden'));
 ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS addon_price bigint;
@@ -30,6 +50,10 @@ CREATE TABLE IF NOT EXISTS studio_selections (
   pass_id uuid REFERENCES studio_passes ON DELETE CASCADE,agent_id uuid REFERENCES ai_agents ON DELETE RESTRICT,
   PRIMARY KEY(pass_id,agent_id)
 );
+ALTER TABLE studio_selections ADD COLUMN IF NOT EXISTS blueprint_version uuid REFERENCES ai_versions(id) ON DELETE SET NULL;
+ALTER TABLE studio_selections ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'installed'
+  CHECK(status IN ('installed','failed'));
+ALTER TABLE studio_selections ADD COLUMN IF NOT EXISTS installed_at timestamptz NOT NULL DEFAULT now();
 ALTER TABLE studio_plan_agents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE studio_selections ENABLE ROW LEVEL SECURITY;
 CREATE INDEX IF NOT EXISTS studio_selected_agent ON studio_selections(agent_id,pass_id);

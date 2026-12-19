@@ -2,9 +2,13 @@
 
 ## Customer AI Workspace
 
+Super Admins can control Workspace payment enforcement from Subscription Management. The authoritative database setting gates checkout on the backend. When disabled, Basic, Pro and Premium selections create time-limited promotional passes with the selected plan's agent, model, usage and permission entitlements; no Paystack checkout or paid invoice is created. Promotional passes remain active through their term if enforcement is re-enabled, then renewal/selection requires payment. Account visibility and an append-only setting change audit are provided in the admin view. Switching the setting does not terminate sessions or remove customer data.
+
 The [chat implementation and verification guide](WORKSPACE-CHAT.md) covers the customer interface, worker, conversation storage, approvals and deployment checks. Local testing uses provider and delivery fixtures. Production readiness requires separate live checks of the three model connections, worker, scheduler and email delivery.
 
 The AI Workspace opens directly into a full-height, responsive conversation view. Conversation history and search, assistant selection, chat actions and the Intelligence panel stay in the chat; plan, workforce and integration management are available from their dedicated navigation pages.
+
+Workspace checkout selects the first authorised agent assigned to the plan when a customer does not customise the selection. A verified Paystack callback or signed webhook activates the pass and installs the selected published agents inside the same idempotent transaction. Each install records its source blueprint version and installation time; provisioning also ensures the customer's private Business Brain exists. Customers receive a deduplicated Workspace-ready inbox/push notification. Conversational business setup now resumes in the Workspace, saves one answer at a time to the customer's Business Brain, skips fields already supplied and allows customers to defer setup and chat immediately. Workspace-installed agents are usable without completing legacy agent setup forms.
 
 Customer navigation is simplified to Home, My AI Team, AI Workspace, My Business, My Tasks and Settings. Existing learning, membership, integration and developer routes remain available under the expandable More menu. The Home screen uses account-scoped AI and task data and does not invent activity. Customers can skip optional registration videos and program introduction to enter the app, then open and save their own Business information before activating an AI employee. Profile and document operations remain scoped to the signed-in account; remote MCP access still requires its existing subscription, agent grants and Business Brain permissions.
 

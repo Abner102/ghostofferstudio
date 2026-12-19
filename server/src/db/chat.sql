@@ -14,3 +14,12 @@ CREATE TABLE IF NOT EXISTS studio_chat_mail(
 );
 ALTER TABLE studio_chat_mail ENABLE ROW LEVEL SECURITY;
 CREATE INDEX IF NOT EXISTS chat_mail_customer ON studio_chat_mail(user_id,execution_id);
+-- Conversational onboarding state is deliberately separate from private
+-- business profile fields so progress can resume without replacing customer data.
+CREATE TABLE IF NOT EXISTS studio_chat_onboarding(
+ user_id uuid PRIMARY KEY REFERENCES ai_brains(user_id) ON DELETE CASCADE,
+ status text NOT NULL DEFAULT 'in_progress' CHECK(status IN ('in_progress','complete')),
+ step int NOT NULL DEFAULT 0 CHECK(step BETWEEN 0 AND 7),
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE studio_chat_onboarding ENABLE ROW LEVEL SECURITY;

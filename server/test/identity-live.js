@@ -68,7 +68,7 @@ export async function identityAndLive({ base, call, connect, query, admin, alice
   try {
     const agent_id = id;
     const { offer, exercise } = await import('./studio.js');
-    const services = await offer({ admin, call, asBuyer, alice, registered, query });
+    const services = await offer({ admin, call, asBuyer, alice, registered, query, agent_id });
     const chat = await connect(registered, '/mcp');
     const claude = await connect(registered, '/api/mcp/claude');
     assert.deepEqual((await chat('list_available_agents')).items, []);
@@ -120,6 +120,9 @@ export async function identityAndLive({ base, call, connect, query, admin, alice
     await call(login.token, '/api/auth/me', undefined, 401);
     await exercise({ ...services, agent_id, call, registered, alice, chat, query });
     await (await import('./management.js')).bundles({ manage: services.manage, call, query, admin });
+    // This agent remains entitled through the plan until the Workspace term stops,
+    // even if its separate individual purchase is later refunded.
+    await query("UPDATE studio_passes SET stopped_at=now() WHERE user_id=$1 AND kind='workspace' AND stopped_at IS NULL", [registered.user.id]);
     const pending = await claude('run_agent', { agent_id, task: 'brief' });
     const body = JSON.stringify({
       event: 'refund.processed',

@@ -189,11 +189,10 @@ function Plans({ data, act, busy, verify }) {
                 {offers.map((p) => {
                   const current = active(data, kind),
                     switching = current && current.plan.code !== p.code;
-                  const selected =
-                      choices[p.code] ||
-                      (current?.plan.code === p.code
-                        ? (current.selected || []).filter((id) => p.agents.includes(id)).slice(0, p.agent_limit)
-                        : []),
+                  const assigned = current?.plan.code === p.code
+                    ? (current.selected || []).filter((id) => p.agents.includes(id)).slice(0, p.agent_limit)
+                    : p.agents.slice(0, p.agent_limit);
+                  const selected = Object.hasOwn(choices, p.code) ? choices[p.code] : assigned,
                     year = annual && kind !== 'topup',
                     down = switching && p.agent_limit < current.plan.agent_limit;
                   const purchase = { code: p.code, selected, period: year ? 'annual' : 'monthly' };
@@ -228,14 +227,14 @@ function Plans({ data, act, busy, verify }) {
                             {p.options.include_mcp ? 'MCP included' : 'MCP sold separately'}
                           </p>
                           <p>
-                            {selected.length} / {p.agent_limit} slots · choose now or after purchase
+                            {selected.length} / {p.agent_limit} AI employees selected. Your first available employee is included automatically; you can customize this selection.
                           </p>
                           {p.agents.map((id) => (
                             <label key={id}>
                               <input
                                 type="checkbox"
                                 checked={selected.includes(id)}
-                                disabled={!selected.includes(id) && selected.length >= p.agent_limit}
+                              disabled={(!selected.includes(id) && selected.length >= p.agent_limit) || (selected.includes(id) && selected.length === 1)}
                                 onChange={(e) =>
                                   pick({
                                     ...choices,
@@ -260,7 +259,7 @@ function Plans({ data, act, busy, verify }) {
                       )}
                       <button
                         className={primary}
-                        disabled={busy || (kind === 'topup' && !active(data, 'workspace'))}
+                        disabled={busy || (kind === 'topup' && !active(data, 'workspace')) || (kind === 'workspace' && !p.agents.length)}
                         onClick={() => {
                           if (
                             switching &&
@@ -282,7 +281,9 @@ function Plans({ data, act, busy, verify }) {
                             ? down
                               ? 'Schedule downgrade'
                               : 'Switch plan'
-                            : current
+                            : kind === 'workspace' && !p.agents.length
+                              ? 'AI team being prepared'
+                              : current
                               ? 'Renew'
                               : 'Subscribe'}
                       </button>

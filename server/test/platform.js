@@ -409,8 +409,31 @@ export async function testPlatform({ base, query, call, admin, alice, bob, agent
     );
     await owner('affiliates', { action: 'rule', code: 'basic', rate: 2000, minimum: 0, hold: 0, recurring: true });
     await query("UPDATE studio_plans SET enabled=true WHERE code='basic'");
+    await query("INSERT INTO studio_plan_agents(code,agent_id) VALUES('basic',$1) ON CONFLICT DO NOTHING", [agent_id]);
     const { reference } = await call(buyer.token, '/api/member/studio/checkout', { code: 'basic' });
     for (let i = 0; i < 2; i++) assert.ok((await call(buyer.token, '/api/member/studio/verify/' + reference)).paid);
+    const installed = await query(`SELECT p.id AS pass_id,s.agent_id,s.status,s.execution_status,s.plan_assignment,s.blueprint_version,
+      x.blueprint_version AS installed_version,a.live_version,x.status AS installation_status,x.installed_at,b.user_id AS brain_user
+      FROM studio_passes p JOIN studio_selections x ON x.pass_id=p.id
+      JOIN ai_agent_subscriptions s ON s.user_id=p.user_id AND s.agent_id=x.agent_id
+      JOIN ai_agents a ON a.id=x.agent_id
+      LEFT JOIN ai_brains b ON b.user_id=p.user_id WHERE p.reference=$1`, [reference]);
+    assert.equal(installed.rowCount, 1);
+    assert.equal(installed.rows[0].agent_id, agent_id);
+    assert.equal(installed.rows[0].status, 'active');
+    assert.equal(installed.rows[0].execution_status, 'active');
+    assert.equal(installed.rows[0].plan_assignment, true);
+    assert.equal(installed.rows[0].blueprint_version, installed.rows[0].live_version);
+    assert.equal(installed.rows[0].installed_version, installed.rows[0].live_version);
+    assert.equal(installed.rows[0].installation_status, 'installed');
+    assert.ok(installed.rows[0].installed_at);
+    assert.equal(installed.rows[0].brain_user, buyer.user.id);
+    assert.equal((await query('SELECT count(*) n FROM notifications WHERE trigger_key=$1', ['workspace-ready:' + reference])).rows[0].n, 1);
+    const firstQuestion = await call(buyer.token, '/api/member/studio/chat/onboarding');
+    assert.equal(firstQuestion.field, 'company');
+    const nextQuestion = await call(buyer.token, '/api/member/studio/chat/onboarding', { step: 0, answer: 'We make practical products for busy families.' });
+    assert.equal(nextQuestion.field, 'description');
+    assert.equal((await query('SELECT profile->>\'company\' company FROM ai_brains WHERE user_id=$1', [buyer.user.id])).rows[0].company, 'We make practical products for busy families.');
     const { commissions } = await affiliate();
     assert.equal(commissions.length, 1);
     assert.equal(Number(commissions[0].commission_amount), 380);

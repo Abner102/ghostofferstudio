@@ -4,15 +4,15 @@
 }
 .gc,
 .gc-modal {
-  --accent: #09634e;
-  --line: #dfe7e5;
-  --ink: #162e31;
+  --accent: #f2c84b;
+  --line: #383838;
+  --ink: #e8e8e8;
   color: var(--ink);
-  background: white;
+  background: #202020;
   border: 1px solid var(--line);
   border-radius: 20px;
   overflow: hidden;
-  box-shadow: 0 5px 20px #19302b08;
+  box-shadow: 0 8px 30px #0003;
   overflow-wrap: anywhere;
 }
 .gc-full {
@@ -21,7 +21,7 @@
   height: calc(100dvh - 104px);
   min-height: 540px;
   border-radius: 16px;
-  box-shadow: 0 8px 30px #19302b0a;
+  box-shadow: 0 8px 30px #0004;
 }
 .gc *,
 .gc-modal * {
@@ -53,7 +53,7 @@
 .gc button[aria-expanded='true'],
 .gc button[aria-pressed='true'],
 .gc button[aria-current='true'] {
-  background: #e4f5ec;
+  background: #34312a;
   color: var(--accent);
 }
 .gc :disabled,
@@ -69,7 +69,7 @@
 .gc-modal a,
 .gc-progress button {
   font-weight: 600;
-  color: var(--accent);
+  color: #f2ce66;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -77,6 +77,7 @@
   padding: 12px;
   gap: 4px;
   border-bottom: 1px solid var(--line);
+  background: #202020;
 }
 .gc-head select {
   margin-left: auto;
@@ -84,7 +85,9 @@
   padding: 8px 10px;
   border-radius: 10px;
   font-weight: 600;
-  background: #f4f7f6;
+  background: #151515;
+  color: var(--ink);
+  border: 1px solid var(--line);
   text-overflow: ellipsis;
 }
 .gc-head button:last-child {
@@ -107,7 +110,7 @@
 }
 .gc-grid aside {
   flex: 0 0 224px;
-  background: #f7f9f9;
+  background: #171717;
   overflow: auto;
   padding: 14px;
   border-right: 1px solid var(--line);
@@ -131,13 +134,15 @@
   flex-wrap: nowrap;
   padding: 9px 12px;
   border-radius: 12px;
-  background: white;
+  background: #1f1f1f;
   border: 1px solid var(--line);
   margin-bottom: 12px;
 }
 .gc-history input {
   width: 100%;
   outline: none;
+  color: var(--ink);
+  background: transparent;
 }
 .gc-history label:focus-within,
 .gc-compose:focus-within {
@@ -161,6 +166,7 @@
   padding: 6px 12px;
   gap: 2px;
   border-bottom: 1px solid var(--line);
+  background: #202020;
 }
 .gc-title strong {
   flex: 1;
@@ -202,9 +208,9 @@
   height: 58px;
   border-radius: 20px;
   margin-bottom: 10px;
-  background: linear-gradient(145deg, #16433c, #117257);
-  box-shadow: 0 8px 15px #0979601a;
-  color: #c7fcd9;
+  background: #33302a;
+  box-shadow: 0 0 0 7px #ffffff09;
+  color: #f6ca47;
 }
 .gc-welcome h2 {
   font-size: clamp(1.45rem, 4cqw, 2rem);
@@ -213,7 +219,7 @@
   letter-spacing: -0.04em;
 }
 .gc-welcome small {
-  color: var(--accent);
+  color: #f2ce66;
   font-weight: 700;
   letter-spacing: 0.14em;
 }
@@ -224,26 +230,74 @@
 .gc-welcome button {
   padding: 12px;
   border: 1px solid var(--line);
+  background: #171717;
+  color: var(--ink);
+}
+.gc-onboarding {
+  max-width: 760px;
+}
+.gc-onboarding-question {
+  width: min(100%, 570px);
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #191919;
+  text-align: left;
+}
+.gc-onboarding-question strong {
+  display: block;
+  margin-bottom: 12px;
+  color: #f3f3f3;
+}
+.gc-onboarding-question textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 76px;
+  padding: 12px;
+  border: 1px solid #414141;
+  border-radius: 12px;
+  color: #f3f3f3;
+  background: #111;
+  outline: none;
+}
+.gc-onboarding-question textarea:focus {
+  border-color: #b99c4d;
+  box-shadow: 0 0 0 3px #f2c84b1c;
+}
+.gc-onboarding .gc-row {
+  margin-top: 12px;
+  justify-content: flex-start;
+}
+.gc-onboarding .gc-onboarding-next {
+  background: #e9bf3e;
+  border-color: #e9bf3e;
+  color: #171717;
+}
+.gc-onboarding progress {
+  width: min(100%, 570px);
+  height: 5px;
+  accent-color: #e9bf3e;
+  margin: 14px 0 4px;
 }
 .gc-user {
   margin: 0 0 16px auto;
   width: fit-content;
   white-space: pre-wrap;
   max-width: 87%;
-  background: #e7f5ef;
+  background: #343434;
   padding: 12px 18px;
   border-radius: 18px 18px 4px 18px;
 }
 .gc-by {
   font-weight: 650;
-  color: var(--accent);
+  color: #f2ce66;
   margin: 6px 0;
 }
 .gc small,
 .gc time,
 .gc-actions,
 .gc-welcome p {
-  color: #546969;
+  color: #a5a5a5;
 }
 .gc time {
   font-size: 0.73rem;
@@ -251,7 +305,7 @@
 }
 .gc-answer {
   line-height: 1.75;
-  color: #192f31;
+  color: #e1e1e1;
 }
 .gc-answer :is(p, ul, ol, pre, blockquote, .gc-table) {
   margin: 0.75em 0;
@@ -273,7 +327,7 @@
   font-size: 1.25em;
 }
 .gc-answer blockquote {
-  border-left: 3px solid #94bba6;
+  border-left: 3px solid #b99c4d;
   padding-left: 14px;
 }
 .gc-table,
@@ -286,7 +340,7 @@
   text-align: left;
 }
 .gc-answer :is(th, :not(pre) > code) {
-  background: #edf4f1;
+  background: #343434;
   border-radius: 4px;
   padding: 3px 6px;
 }
@@ -312,7 +366,7 @@
 }
 .gc-progress {
   padding: 12px;
-  background: #f4f9f7;
+  background: #191919;
   border: 1px solid var(--line);
   border-radius: 14px;
   margin-bottom: 16px;
@@ -320,7 +374,7 @@
 }
 .gc-progress progress {
   display: block;
-  accent-color: var(--accent);
+  accent-color: #e9bf3e;
   width: 100%;
   height: 6px;
   margin: 9px 0;
@@ -332,8 +386,8 @@
 .gc [role='alert'],
 .gc-modal [role='alert'] {
   padding: 8px;
-  color: #952929;
-  background: #fff5ef;
+  color: #ffb7a9;
+  background: #442721;
 }
 .gc button.gc-stop {
   margin: 4px auto;
@@ -344,10 +398,11 @@
 }
 .gc-compose {
   max-width: 94%;
-  border: 1px solid #ccdcd6;
+  border: 1px solid #3e3e3e;
   border-radius: 20px;
   padding: 9px;
-  box-shadow: 0 4px 15px #144a3810;
+  background: #171717;
+  box-shadow: 0 4px 15px #0004;
   max-height: 48%;
   overflow: auto;
 }
@@ -361,10 +416,13 @@
   padding: 8px;
   outline: none;
   font-size: 16px;
+  color: #eee;
+  background: transparent;
 }
 .gc-compose > .gc-row:not(.gc-bar) button {
   font-size: 0.8rem;
-  background: #eff7f4;
+  background: #2b2b2b;
+  color: #e3e3e3;
 }
 .gc-options {
   padding: 8px;
@@ -377,8 +435,8 @@
 }
 .gc-bar .gc-send {
   margin-left: auto;
-  background: var(--accent);
-  color: white;
+  background: #e9bf3e;
+  color: #171717;
 }
 .gc-notice {
   padding: 8px;
@@ -392,7 +450,7 @@
   font-size: 0.9rem;
 }
 .gc-modal::backdrop {
-  background: #10212977;
+  background: #000b;
 }
 .gc-modal header,
 .gc-modal footer {
@@ -401,6 +459,11 @@
 .gc-modal header {
   border-bottom: 1px solid var(--line);
   padding: 12px 18px;
+}
+.gc-modal .input {
+  color: #eee;
+  background: #171717;
+  border-color: var(--line);
 }
 .gc-modal form {
   display: grid;

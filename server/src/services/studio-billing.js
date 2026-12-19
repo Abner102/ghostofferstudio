@@ -2,10 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { query, withTransaction } from '../db/pool.js';
 import { config } from '../config.js';
 import { initializeTransaction, verifyTransaction, requestRefund } from './paystack.js';
+import { createNotification } from './notifications.js';
 import { badRequest, conflict, forbidden, notFound, HttpError } from '../utils/http.js';
 
 const db = { query };
 export const currentPass = 'starts<=now() AND ends>now() AND stopped_at IS NULL';
+export async function paymentEnforcement(client = db, lock = false) {
+  const { rows: [setting] } = await client.query(
+    `SELECT enforcement_enabled FROM studio_payment_control WHERE singleton=true${lock ? ' FOR UPDATE' : ''}`,
+  );
+  return setting?.enforcement_enabled !== false;
+}
 export const adminWorkspacePlan = Object.freeze({
   code: 'premium', kind: 'workspace', name: 'Super Admin Workspace', price: 0,
   tokens: 0, enabled: true, agent_limit: 1000, plugin_limit: 1000,
@@ -53,7 +60,8 @@ export function quote(plan, period = 'monthly') {
   return net + Math.round((net * (o.tax || 0)) / 10000);
 }
 const catalogSql = `SELECT p.*,ARRAY(SELECT a.id FROM studio_plan_agents x JOIN ai_agents a ON a.id=x.agent_id
- WHERE x.code=p.code AND a.status='published' AND a.sales_mode<>'hidden' ORDER BY a.name) AS agents
+ WHERE x.code=p.code AND a.status='published' AND a.sales_mode<>'hidden'
+ ORDER BY CASE WHEN a.name ILIKE '%personal assistant%' THEN 0 ELSE 1 END,a.name) AS agents
  FROM studio_plans p WHERE enabled AND NOT archived`;
 export async function storefront(user) {
   const { rows: plans } = await query(catalogSql + ' ORDER BY kind,price');
@@ -78,17 +86,28 @@ export async function storefront(user) {
 }
 export async function provision(client, user, pass, selection) {
   const plan = pass.plan;
-  if (plan.kind !== 'workspace' || !selection.length) return;
-  if (selection.length > plan.agent_limit || !selection.every((id) => plan.agents.includes(id)))
+  if (plan.kind !== 'workspace') return;
+  if (!selection.length) throw conflict('This Workspace plan has no AI employees assigned yet. Please contact support.');
+  const assigned = Array.isArray(plan.agents) ? plan.agents : [];
+  if (selection.length > plan.agent_limit || !selection.every((id) => assigned.includes(id)))
     throw forbidden('Selection outside plan.');
+  const available = await client.query(
+    "SELECT id FROM ai_agents WHERE id=ANY($1::uuid[]) AND status='published' AND sales_mode<>'hidden' FOR SHARE",
+    [selection],
+  );
+  if (available.rowCount !== selection.length) throw conflict('An assigned AI employee is temporarily unavailable. Retry provisioning later.');
+  // Registration normally creates the Brain. Keep provisioning safe for imported
+  // accounts and older records as well, even if every agent insert is a retry.
+  await client.query('INSERT INTO ai_brains(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING', [user]);
   await client.query(
-    `INSERT INTO studio_selections(pass_id,agent_id)
-    SELECT $1,id FROM unnest($2::uuid[]) AS id ON CONFLICT DO NOTHING`,
+    `INSERT INTO studio_selections(pass_id,agent_id,blueprint_version,status,installed_at)
+    SELECT $1,a.id,a.live_version,'installed',now() FROM ai_agents a WHERE a.id=ANY($2::uuid[])
+    ON CONFLICT(pass_id,agent_id) DO NOTHING`,
     [pass.id, selection],
   );
   await client.query(
-    `INSERT INTO ai_agent_subscriptions(user_id,agent_id,status,execution_status,billing_period,provider,price_minor,currency,plan_assignment,current_period_start)
-    SELECT $1,a.id,'active','needs_setup','one_time','admin',0,a.currency,true,now()
+    `INSERT INTO ai_agent_subscriptions(user_id,agent_id,status,execution_status,billing_period,provider,price_minor,currency,plan_assignment,current_period_start,blueprint_version)
+    SELECT $1,a.id,'active','active','one_time','admin',0,a.currency,true,now(),a.live_version
     FROM ai_agents a WHERE a.id=ANY($2::uuid[]) ON CONFLICT(user_id,agent_id) DO NOTHING`,
     [user, selection],
   );
@@ -113,15 +132,21 @@ export async function checkout(user, code, oauth, { period = 'monthly', selected
     rows: [plan],
   } = await query(catalogSql + ' AND p.code=$1', [code]);
   if (!plan) throw notFound('Package unavailable.');
+  const assignedAgents = Array.isArray(plan.agents) ? plan.agents : [];
+  const provisionedSelection = plan.kind === 'workspace'
+    ? (selected.length ? selected : assignedAgents.slice(0, plan.agent_limit))
+    : [];
+  if (plan.kind === 'workspace' && !provisionedSelection.length)
+    throw conflict('This Workspace plan is still being prepared. Please try again later.');
   const opt = plan.options || {};
   const current = await passFor(user.id, plan.kind);
   if (plan.kind === 'mcp' && current?.kind === 'workspace') throw conflict('Your Workspace plan already includes MCP.');
   if (plan.kind === 'topup' && !(await passFor(user.id, 'workspace')))
     throw forbidden('Activate a Workspace plan before topping up.');
   if (
-    selected.length > plan.agent_limit ||
-    new Set(selected).size !== selected.length ||
-    !selected.every((id) => plan.agents.includes(id))
+    provisionedSelection.length > plan.agent_limit ||
+    new Set(provisionedSelection).size !== provisionedSelection.length ||
+    !provisionedSelection.every((id) => assignedAgents.includes(id))
   )
     throw badRequest('Choose eligible agents within the plan limit.');
   if (current && current.plan.code !== code) {
@@ -149,19 +174,50 @@ export async function checkout(user, code, oauth, { period = 'monthly', selected
       const {
         rows: [pass],
       } = await c.query(
-        `INSERT INTO studio_passes(user_id,kind,plan,ends) VALUES($1,'workspace',$2,now()+interval '1 day'*$3::int) RETURNING *`,
+        `INSERT INTO studio_passes(user_id,kind,plan,ends,access_source) VALUES($1,'workspace',$2,now()+interval '1 day'*$3::int,'trial') RETURNING *`,
         [user.id, { ...plan, trial: true, tokens: 0, price: 0 }, opt.trial],
       );
-      await provision(c, user.id, pass, selected);
+      await provision(c, user.id, pass, provisionedSelection);
       return { trial: true };
     });
+  }
+  if (plan.kind === 'workspace' && !(await paymentEnforcement())) {
+    const activation = await withTransaction(async (c) => {
+      await c.query('SELECT id FROM users WHERE id=$1 AND is_active FOR UPDATE', [user.id]);
+      const enabled = await paymentEnforcement(c, true);
+      if (enabled) throw conflict('Payment requirements changed. Please try checkout again.');
+      const { rows: [existing] } = await c.query(
+        `SELECT * FROM studio_passes WHERE user_id=$1 AND kind='workspace' AND ${currentPass}
+         ORDER BY starts DESC LIMIT 1 FOR UPDATE`, [user.id]);
+      if (existing?.plan?.code === code && existing.access_source === 'promotional')
+        return { freeAccess: true, active: true, passId: existing.id };
+      if (existing) await c.query('UPDATE studio_passes SET stopped_at=now() WHERE id=$1', [existing.id]);
+      const freePlan = { ...plan, period, selected: provisionedSelection, days: period === 'annual' ? 365 : plan.days,
+        price: 0, promotional: true, original_price: amountForPlan(plan, period) };
+      const { rows: [pass] } = await c.query(
+        `INSERT INTO studio_passes(user_id,kind,plan,ends,access_source)
+         VALUES($1,'workspace',$2,now()+interval '1 day'*$3::int,'promotional') RETURNING *`,
+        [user.id, freePlan, freePlan.days]);
+      await provision(c, user.id, pass, provisionedSelection);
+      await c.query(`INSERT INTO studio_ledger(entry,user_id,amount,reason) VALUES($1,$2,$3,'promotional workspace allowance') ON CONFLICT DO NOTHING`,
+        ['promo:' + pass.id, user.id, plan.tokens]);
+      return { freeAccess: true, active: true, passId: pass.id };
+    });
+    if (activation.passId && activation.freeAccess) {
+      await createNotification({ title: 'Your AI Workspace is ready',
+        body: `Your ${plan.name} Workspace is active with ${provisionedSelection.length} AI employee${provisionedSelection.length === 1 ? '' : 's'} installed.`,
+        category: 'workspace', audience: 'user', targetUserId: user.id, linkUrl: '/dashboard/ai/workspace',
+        sendEmail: false, sendPush: true, triggerKey: `workspace-ready:${activation.passId}`,
+      }).catch((err) => console.error('[studio] promotional Workspace notification failed', err.message));
+    }
+    return activation;
   }
   const reference = 'GOSP-' + randomUUID();
   const amount = quote(plan, period);
   const snapshot = {
     ...plan,
     period,
-    selected,
+    selected: provisionedSelection,
     days: period === 'annual' ? 365 : plan.days,
     price: amount,
     previous: current?.id || null,
@@ -181,6 +237,9 @@ export async function checkout(user, code, oauth, { period = 'monthly', selected
     metadata: { purpose: 'studio', plan: code, user_id: user.id },
   });
   return { reference, authorizationUrl: result.authorization_url };
+}
+function amountForPlan(plan, period) {
+  return quote(plan, period);
 }
 export async function refundStudio(reference) {
   const { rowCount, rows } = await query(
@@ -228,9 +287,28 @@ export async function verifyStudio(reference, user) {
     user,
   ]);
   if (!row) throw notFound();
+  const notifyReady = async () => {
+    const { rows: [invoice] } = await query(
+      `SELECT i.user_id,i.plan->>'name' AS plan,
+        (SELECT count(*)::int FROM studio_selections s WHERE s.pass_id=p.id AND s.status='installed') AS agents
+       FROM studio_invoices i LEFT JOIN studio_passes p ON p.reference=i.reference
+       WHERE i.reference=$1 AND i.status='paid' AND i.plan->>'kind'='workspace'`, [reference]);
+    if (!invoice) return;
+    await createNotification({
+      title: 'Your AI Workspace is ready',
+      body: `Your ${invoice.plan || 'AI Workspace'} is active with ${invoice.agents} AI employee${invoice.agents === 1 ? '' : 's'} installed. Open AI Workspace to start chatting.`,
+      category: 'workspace', audience: 'user', targetUserId: invoice.user_id,
+      linkUrl: '/dashboard/ai/workspace', sendEmail: false, sendPush: true,
+      triggerKey: `workspace-ready:${reference}`,
+    }).catch((err) => console.error('[studio] workspace notification failed', err.message));
+  };
   if (row.status === 'failed' && user == null)
     await query("UPDATE studio_invoices SET status='pending' WHERE reference=$1 AND status='failed'", [reference]);
-  else if (row.status !== 'pending') return { paid: row.status === 'paid', status: row.status };
+  else if (row.status !== 'pending') {
+    const result = { paid: row.status === 'paid', status: row.status };
+    if (result.paid) await notifyReady();
+    return result;
+  }
   const tx = await verifyTransaction(reference);
   if (tx.status !== 'success') {
     const status = ['failed', 'abandoned'].includes(tx.status) ? 'failed' : 'pending';
@@ -238,7 +316,7 @@ export async function verifyStudio(reference, user) {
       await query("UPDATE studio_invoices SET status='failed' WHERE reference=$1 AND status='pending'", [reference]);
     return { paid: false, status };
   }
-  return withTransaction(async (client) => {
+  const result = await withTransaction(async (client) => {
     const {
       rows: [bill],
     } = await client.query('SELECT * FROM studio_invoices WHERE reference=$1 FOR UPDATE', [reference]);
@@ -318,6 +396,8 @@ export async function verifyStudio(reference, user) {
     }
     return { paid: true, status: 'paid' };
   });
+  if (result.paid) await notifyReady();
+  return result;
 }
 
 // Lock the current period to serialize counters and limits across all MCP sessions.

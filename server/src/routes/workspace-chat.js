@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { query, withTransaction } from '../db/pool.js';
-import { ah, badRequest, forbidden, notFound, parse } from '../utils/http.js';
+import { ah, badRequest, conflict, forbidden, notFound, parse } from '../utils/http.js';
 import { enqueueAgentExecution, cancelAgentExecution } from '../services/agent-engine.js';
 import { passFor } from '../services/studio-billing.js';
 import { requireSlot } from '../services/workforce.js';
@@ -20,6 +20,15 @@ const one = async (sql, values, db = { query }) => {
   return record;
 };
 const title = z.string().trim().min(1).max(100);
+const onboarding = [
+  ['company', 'What is your business called?'],
+  ['description', 'What does your business do?'],
+  ['products', 'What products or services do you offer?'],
+  ['audience', 'Who are your customers?'],
+  ['regions', 'Where do you serve customers?'],
+  ['goals', 'What would you most like your business to achieve?'],
+  ['challenges', 'What would you like your AI team to help you solve first?'],
+];
 const owned = `FROM ai_conversations c JOIN ai_agent_subscriptions s ON s.user_id=c.user_id AND s.agent_id=c.agent_id
  WHERE c.user_id=$1 AND ai_access_basis(s.id) IS NOT NULL`;
 async function active(user, agent, db = { query }) {
@@ -28,6 +37,61 @@ async function active(user, agent, db = { query }) {
   await requireSlot(user, agent, pass, db);
   return pass;
 }
+
+async function onboardingState(user, db = { query }) {
+  const pass = await passFor(user, 'workspace', db);
+  if (!pass) throw forbidden('An active Workspace subscription is required.');
+  await db.query('INSERT INTO ai_brains(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING', [user]);
+  await db.query('INSERT INTO studio_chat_onboarding(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING', [user]);
+  const { rows: [state] } = await db.query('SELECT status,step FROM studio_chat_onboarding WHERE user_id=$1', [user]);
+  const { rows: [brain] } = await db.query('SELECT profile FROM ai_brains WHERE user_id=$1', [user]);
+  let step = state.step;
+  while (step < onboarding.length && String(brain.profile?.[onboarding[step][0]] || '').trim()) step++;
+  const status = step >= onboarding.length ? 'complete' : state.status;
+  if (step !== state.step || status !== state.status)
+    await db.query('UPDATE studio_chat_onboarding SET step=$2,status=$3,updated_at=now() WHERE user_id=$1', [user, step, status]);
+  return {
+    status,
+    step,
+    total: onboarding.length,
+    question: status === 'complete' ? null : onboarding[step][1],
+    field: status === 'complete' ? null : onboarding[step][0],
+  };
+}
+
+router.get('/onboarding', ah(async (req, res) => {
+  res.json(await onboardingState(req.user.id));
+}));
+
+router.post('/onboarding', ah(async (req, res) => {
+  const data = parse(z.object({
+    step: z.number().int().min(0).max(6),
+    answer: z.string().trim().max(2000).default(''),
+    skip: z.boolean().default(false),
+  }).strict(), req.body);
+  if (!data.skip && !data.answer) throw badRequest('Write a short answer or skip this question.');
+  const state = await withTransaction(async (client) => {
+    await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
+    const current = await onboardingState(req.user.id, client);
+    if (current.status === 'complete') return current;
+    if (current.step !== data.step) throw conflict('Your onboarding moved forward in another tab. Refresh to continue.');
+    const [field] = onboarding[current.step];
+    if (!data.skip) {
+      await client.query(
+        `UPDATE ai_brains SET profile=profile||jsonb_build_object($2::text,$3::text),updated_at=now() WHERE user_id=$1`,
+        [req.user.id, field, data.answer],
+      );
+    }
+    const next = current.step + 1;
+    await client.query(
+      `UPDATE studio_chat_onboarding SET step=$2,status=CASE WHEN $2=7 THEN 'complete' ELSE 'in_progress' END,updated_at=now() WHERE user_id=$1`,
+      [req.user.id, next],
+    );
+    return onboardingState(req.user.id, client);
+  });
+  await audit(req, 'brain.onboarding_answered', 'account', req.user.id, { step: data.step, skipped: data.skip });
+  res.json(state);
+}));
 
 router.get(
   '/threads',

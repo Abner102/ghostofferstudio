@@ -8,6 +8,10 @@ Customer navigation keeps Home, My AI Team, AI Workspace, My Business, My Tasks 
 
 New members can skip the optional welcome videos, membership details and program introduction to enter the dashboard. The server keeps existing memberships and creates Free membership only if the account does not yet have one.
 
+Paid Workspace activation is confirmed on the server through Paystack transaction verification. The signed payment webhook uses the same verification path. Provisioning is idempotent: it creates the private customer Brain if needed, installs the chosen agents from the paid plan, pins each instance to its published blueprint version, and grants the plan's configured intelligence tier and limits. If checkout omits an agent choice, the first authorised agent assigned to that plan is installed automatically. A plan without an assigned, published agent cannot be purchased. A retried payment event does not duplicate passes, agent instances, or the deduplicated Workspace-ready notification.
+
+On the first Workspace visit, customers can answer short Business Brain questions in the chat surface. Answers are stored in the account-owned profile, existing values are skipped, question progress resumes when they return, and each question can be skipped. Customers can defer setup and use chat immediately, then review or correct information in **My Business**. The form is guidance for the customer and does not impersonate a model response.
+
 Super Admins can open the same Workspace from **AI Workspace** in the admin navigation. Backend role checks grant them a private administrative Workspace and access records for published agents without a paid Workspace pass or customer token balance. Calls still use configured Ghost Intelligence models and are included in platform usage and cost records. Customer accounts continue to require their own subscriptions, agent entitlements and credits.
 
 ## How requests run

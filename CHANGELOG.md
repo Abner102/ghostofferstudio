@@ -1,5 +1,12 @@
 # CHANGELOG.md - Development Milestones and Changes
 
+## Subscription payment enforcement control
+
+- Added a database-backed Super Admin switch that controls Workspace plan checkout on the server.
+- With enforcement disabled, plan selections activate expiring promotional passes, preserve plan limits and provisioning, and create no paid invoice or transaction record.
+- Existing promotional passes are grandfathered through their expiry if enforcement is turned back on. Admins can review affected accounts and setting history.
+- Setting changes do not alter customer data or sessions.
+
 ## Agent setup analysis model fallback
 
 - Select the highest-priority enabled, permitted native Ghost Intelligence model with server credentials for Super Admin setup analysis, falling back across configured tiers instead of requiring Premium.
@@ -38,6 +45,13 @@
 - Reworked Home around live AI team, task and business profile data, and added direct chat links for active AI employees.
 - Made personal Business information available before agent activation and added customer-friendly business goals and preferences fields with strict account ownership.
 - Added a server-checked **Skip for now** path through optional onboarding content while preserving any existing paid membership.
+
+## Automatic AI Workspace provisioning
+
+- Workspace payment verification now installs the plan's selected published agents in the verified activation transaction, defaulting to the first assigned agent if checkout omitted a selection.
+- Ensured the private Business Brain exists, pinned each installed agent instance to its blueprint version, and recorded installation state and time against the paid pass.
+- Added a deduplicated Workspace-ready notification and resumable, skippable Business Brain onboarding inside chat. Customers can start chatting before setup is complete.
+- Refuse Workspace plan checkout while no published agent is assigned to the plan.
 
 ## Subscription workforce and Ghost Intelligence
 

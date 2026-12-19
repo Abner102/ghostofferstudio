@@ -11,7 +11,9 @@ const fields = {
   products: 'Products and services',
   pricing: 'Pricing',
   audience: 'Customers you want to reach',
+  regions: 'Where you serve customers',
   goals: 'Business goals',
+  challenges: 'Problems you want your AI team to help solve',
   preferences: 'How you prefer your AI team to help',
   brand: 'Brand voice',
   policies: 'Important policies',
@@ -105,7 +107,7 @@ export default function BusinessBrain({ subscriptions, start }) {
               {[
                 ['Business overview', ['company', 'description']],
                 ['Products and customers', ['products', 'pricing', 'audience', 'customers']],
-                ['Goals and preferences', ['goals', 'preferences', 'brand', 'marketing']],
+                ['Goals and preferences', ['regions', 'goals', 'challenges', 'preferences', 'brand', 'marketing']],
                 ['How the business works', ['policies', 'operations', 'faq', 'instructions']],
               ].map(([group, keys]) => (
                 <fieldset key={group} className="grid gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
