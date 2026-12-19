@@ -79,10 +79,16 @@ async function validateAnswers(agentId, userId, client, planAssignment = false) 
   return answers;
 }
 
+import { switches,requireOn } from './platform-features.js';
 export async function enqueueAgentExecution({ userId, agentId, source, task, chat=null, projectId=null, connectionId=null, useBrain=true, conversation_id=null, idempotency_key=null, parameters={}, context="" },transaction=withTransaction) {
   const cleanTask = String(task || '').trim();
   if (!cleanTask || cleanTask.length > 12000) throw badRequest('Enter an instruction up to 12,000 characters.');
   return transaction(async (client) => {
+    const features=await switches(client);
+    requireOn(features,'ai_chatbot');
+    requireOn(features,'ai_agents');
+    if(source!=='website')requireOn(features,'mcp_integration');
+    useBrain &&= features.ai_brain;
     if(source==='website')await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[userId]);
     const { rows: agentRows } = await client.query('SELECT id, status, usage_limit, live_version FROM ai_agents WHERE id = $1 FOR SHARE', [agentId]);
     const agent = agentRows[0];
@@ -271,6 +277,14 @@ async function claimJobs(limit) {
 }
 
 async function runOne(job) {
+  const f=await switches();
+  if(!f.ai_chatbot || !f.ai_agents || (job.source!=='website' && !f.mcp_integration) ||
+    (!f.ai_brain && job.request_data.chat?.documents?.length) ||
+    (!f.voice_input && job.request_data.chat?.media && (await query("SELECT 1 FROM studio_chat_media WHERE user_id=$1 AND id=$2 AND mime LIKE 'audio/%'",[job.user_id,job.request_data.chat.media])).rowCount)){
+    await query("UPDATE ai_agent_executions SET status='cancelled',partial_reply=NULL,finished_at=now(),error_message='Platform feature disabled.' WHERE id=$1 AND attempts=$2 AND status='running'",[job.id,job.attempts]);
+    return;
+  }
+  job.request_data.useBrain &&= f.ai_brain;
   if(job.source==='website'){
     const pass=await passFor(job.user_id,'workspace');
     try{await requireSlot(job.user_id,job.agent_id,pass,{query})}catch{
@@ -304,7 +318,7 @@ async function runOne(job) {
   }
   try {
     const { task, answers: storedAnswers } = job.request_data;
-    const answers = await expandCustomerFileAnswers(job.user_id, job.agent_id, storedAnswers || {});
+    const answers = f.ai_brain ? await expandCustomerFileAnswers(job.user_id, job.agent_id, storedAnswers || {}) : {};
     const eligible=await query(`SELECT 1 FROM ai_agent_executions e JOIN ai_agent_subscriptions s ON s.id=e.subscription_id AND s.user_id=e.user_id AND s.agent_id=e.agent_id
       JOIN users u ON e.user_id=u.id JOIN ai_agents a ON a.id=e.agent_id WHERE e.id=$1 AND e.status='running' AND e.attempts=$2
       AND u.is_active AND a.status='published' AND s.execution_status='active' AND ${activeSql}`,[job.id,job.attempts]);
@@ -314,7 +328,7 @@ async function runOne(job) {
     }
     if(job.request_data.projectId&&!authorized[0].share_brain)throw Error('Sharing revoked');
     job.request_data.useBrain &&= authorized[0].share_brain;
-    const completion = await runBrain(job,agent,{...answers,interview:authorized[0].interview});
+    const completion = await runBrain(job,agent,{...answers,interview:f.ai_brain?authorized[0].interview:{}});
     await withTransaction(async (client) => {
       const { rows } = await client.query('SELECT cancel_requested,status,attempts,ai_access_basis(subscription_id) AS access FROM ai_agent_executions WHERE id = $1 FOR UPDATE', [job.id]);
       if (rows[0]?.status!=='running' || rows[0].attempts!==job.attempts) return;

@@ -52,6 +52,7 @@ chatMedia.post('/', ah(async (req, res) => {
     name: z.string().trim().min(1).max(180), mime: z.enum(Object.keys(types)),
     data: z.string().max(6990508), preview: z.string().max(262144).optional(),
   }).strict(), req.body);
+  if(mime.startsWith('audio/') && !req.platform.voice_input)throw forbidden('Voice input is turned off.');
   const body = decode(data);
   validateMedia(name, mime, body);
   if (preview && mime.startsWith('audio/')) throw badRequest('Audio cannot have a visual preview.');

@@ -5,6 +5,7 @@ import { enqueueAgentExecution } from './agent-engine.js';
 import { startProject } from './projects.js';
 import { routeWorkspaceRequest } from './workspace-router.js';
 import { pluginTool } from './studio-plugins.js';
+import { switches } from './platform-features.js';
 import { learnFromChat } from './chat-memory.js';
 
 // Serialize retries with both queue types. A changed plan or a consumed
@@ -68,6 +69,7 @@ export async function dispatchChat(user, d) {
         chat: { documents: d.documents, media: d.media, plugin: d.plugin || null },
       }, transaction);
     }
+    if(!(await switches(db)).ai_brain) return {...result,agent_id:agent,saved:[]};
     const saved = await learnFromChat(db, user, agent, d.task);
     // Keep optional setup answers in the editable Business Brain profile.
     if (thread && thread.agent_id === agent) {

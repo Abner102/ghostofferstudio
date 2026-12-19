@@ -50,7 +50,9 @@ export const PERMISSION_DEFAULTS = [
   ['community_vvip', 'VVIP WhatsApp community', { free: false, vip: false, vvip: true }],
 ];
 
+import { controls } from '../services/platform-features.js';
 export const FEATURE_DEFAULTS = [
+  ...controls,
   ['vvip_purchase', false, 'VVIP membership sales', 'When off, VVIP cannot be bought or granted by payment. Existing VVIP members keep their access.'],
   ['vip_purchase', true, 'VIP membership sales', 'When off, the VIP payment button is hidden and VIP payments are refused.'],
   ['registration', true, 'New registrations', 'Allow new people to create an account.'],

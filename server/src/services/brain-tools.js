@@ -145,7 +145,11 @@ export async function logEvent(operation, outcome, identity = {}) {
   }
 }
 
+import { switches,toolAllowed,requireOn } from './platform-features.js';
 export async function runTool(name, input, userId, source = 'website', grants = scopes, connectionId = null) {
+  const features=await switches();
+  if(source!=='website')requireOn(features,'mcp_integration');
+  if(!toolAllowed(features,name)) throw forbidden('This tool has been switched off.');
   const entry = entries.get(name);
   if (!entry) throw badRequest('Unknown tool.');
   if (!entry.required.every((s) => grants.includes(s))) throw forbidden('Reconnect to grant the required permissions.');

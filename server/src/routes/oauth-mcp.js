@@ -200,6 +200,7 @@ async function authenticateMcp(req, res, next) {
   }
 }
 
+import { toolAllowed } from '../services/platform-features.js';
 async function handleMcp(req, res) {
   const provider = providerForResource(req.mcp.resource);
   const acceptedTypes = String(req.headers.accept || '').split(',').map((part) => part.split(';')[0].trim().toLowerCase());
@@ -238,7 +239,7 @@ async function handleMcp(req, res) {
         result={contents:[{uri:params.uri,mimeType:'application/json',text:JSON.stringify(data)}]};
       }
     }
-    else if (method === 'tools/list') result = { tools: toolSet.filter(t=>t._meta.securitySchemes[0].scopes.every(scope=>req.mcp.scope.includes(scope))) };
+    else if (method === 'tools/list') result = { tools: toolSet.filter(t=>toolAllowed(req.platform,t.name)&&t._meta.securitySchemes[0].scopes.every(scope=>req.mcp.scope.includes(scope))) };
     else if (method === 'tools/call') {
       const known=toolSet.some(t=>t.name===params.name);
       const operation=known ? params.name : 'unknown';

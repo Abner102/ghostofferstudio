@@ -1,3 +1,4 @@
+import { remoteGate } from './services/platform-features.js';
 import {verifiedCount} from './services/ai-provider.js';
 import {visit,affiliates,manageAffiliates} from './routes/affiliates.js';
 import {operations} from './routes/main-admin.js';
@@ -118,6 +119,7 @@ export function createApp() {
   app.use('/api/admin/affiliates',requireAuth,requireSuperAdmin,manageAffiliates);
   app.use('/api/member/affiliates',requireAuth,affiliates);
   app.use('/api/auth', authRoutes);
+  app.use(['/api/oauth','/api/mcp','/mcp','/.well-known/oauth-authorization-server','/.well-known/oauth-protected-resource'],remoteGate);
   app.use('/api/oauth', oauthMcpRoutes);
   app.use('/api/mcp', oauthMcpRoutes);
   app.use('/mcp', oauthMcpRoutes);

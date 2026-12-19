@@ -4,7 +4,10 @@ import { query, withTransaction } from '../db/pool.js';
 import { enqueueAgentExecution } from './agent-engine.js';
 import { passFor } from './studio-billing.js';
 
+import { switches } from './platform-features.js';
 export async function dispatchScheduledTasks() {
+  const f=await switches();
+  if(!f.ai_chatbot || !f.ai_agents)return;
   let sent = 0;
   for (let i = 0; i < 20; i++) {
     const result = await withTransaction(async (c) => {

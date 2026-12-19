@@ -29,8 +29,11 @@ import { cancelAgentSubscription, customerSubscriptions, startAgentCheckout, ver
 import { customerFileSignature, registerCustomerAgentFile } from '../services/agent-files.js';
 import { getCustomerProviderSetting, saveCustomerProviderSetting, removeCustomerProviderSetting } from '../services/ai-provider.js';
 
+import { customerGate,switches } from '../services/platform-features.js';
 const router = Router();
 router.use(requireAuth);
+router.get('/platform-features',ah(async(req,res)=>res.set('Cache-Control','private,no-store').json(await switches())));
+router.use(customerGate);
 router.use('/brain',memberBrain);
 
 // Load the access context once per request.
