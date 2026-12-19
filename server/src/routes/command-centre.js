@@ -77,7 +77,7 @@ router.get(
       left(e.request_data->>'task',500) AS task,
       ${threads ? 'c.updated_at' : 'e.created_at'} AS activity_at
     FROM ai_agent_executions e JOIN ai_agents a ON a.id=e.agent_id
-    ${threads ? 'JOIN' : 'LEFT JOIN'} ai_conversations c ON c.id=e.conversation_id AND c.user_id=e.user_id AND c.agent_id=e.agent_id
+    ${threads ? 'JOIN' : 'LEFT JOIN'} ai_conversations c ON c.id=e.conversation_id AND c.user_id=e.user_id
     WHERE e.user_id=$1 AND ai_access_basis(e.subscription_id) IS NOT NULL AND ($2::uuid IS NULL OR e.agent_id=$2)
     ORDER BY ${threads ? 'c.id,' : ''}e.created_at DESC,e.id) h
     WHERE ($3::text IS NULL OR source=$3) AND ($4::text IS NULL OR status=$4)

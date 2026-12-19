@@ -1,5 +1,11 @@
 # CURRENT_PROJECT_STATUS.md - Development Status Report
 
+## Customer AI Workspace
+
+Registration and sign-in open the private chat. An active plan provisions the published specialists and selects the model tier. The API checks each new turn against the current pass. A conversation can span several specialists. Optional onboarding and consented profile learning share the customer's Business Brain. History and knowledge survive pass expiry.
+
+See [Workspace architecture and release checks](WORKSPACE-CHAT.md) for the migration, API contract, routing limits and test coverage. Live provider, payment and integration checks remain deployment tasks.
+
 ## Startup loading fallback
 
 The startup splash now has a pre-React timeout fallback, so a missing or failed app bundle produces a clear reload prompt instead of an endless splash. Session validation is also time-bounded; a slow auth request no longer blocks page startup indefinitely.

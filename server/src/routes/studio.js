@@ -27,6 +27,7 @@ import {
   refundStudio,
   provisionSuperAdminAgents,
   provision,
+  paymentEnforcement,
   quote,
 } from '../services/studio-billing.js';
 import { catalog, begin, finish, permissions, plugins } from '../services/studio-plugins.js';
@@ -136,6 +137,7 @@ studio.get(
       : undefined;
     res.json({
       ...info,
+      paymentRequired: req.user.role === 'super_admin' || await paymentEnforcement(),
       superAdmin: req.user.role === 'super_admin',
       ...(testPlans ? { testPlans } : {}),
       running: await rows(
@@ -398,6 +400,10 @@ const plan = z.object({
       until: z.string().date().or(z.literal('')).default(''),
       trial: count.max(60).default(0),
       storage: count.max(100000).default(50),
+      file_limit: count.max(100).default(100),
+      attachments: count.max(3).default(3),
+      integration_reads: z.boolean().default(true),
+      chat_email: z.boolean().default(true),
       grace: count.max(60).default(7),
       support: name.default('Standard'),
       features: z.string().max(2000).default(''),

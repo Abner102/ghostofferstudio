@@ -40,6 +40,7 @@ export async function testPlatform({ base, query, call, admin, alice, bob, agent
   const original = globalThis.fetch;
   const saved = { ...config.paystack };
   const calls = [];
+  const prompts = [];
   Object.assign(config.paystack, { secretKey: 'fixture', baseUrl: 'https://payment.invalid' });
   config.scheduler.enabled = true;
   config.ghostAi.providers.openrouter.apiKey = 'fixture-secret';
@@ -65,6 +66,7 @@ export async function testPlatform({ base, query, call, admin, alice, bob, agent
       anthropic ? 'fixture-secret' : 'Bearer fixture-secret',
     );
     calls.push([host, body.model]);
+    prompts.push(opts.body);
     const usage = anthropic ? { input_tokens: 11, output_tokens: 5 } : { prompt_tokens: 11, completion_tokens: 5 };
     if (body.stream && opts.body.includes('Stream a test report')) {
       assert.ok(anthropic);
@@ -373,8 +375,11 @@ export async function testPlatform({ base, query, call, admin, alice, bob, agent
     assert.ok(!JSON.stringify(events).includes('Claude'));
     assert.match((await customer(route + 'threads/' + streaming.conversation_id)).turns[0].reply, /Ghost Intelligence/);
     console.log('PASS authenticated streaming through worker, usage and final reply');
-    if (process.env.BRAIN_BROWSER === '1')
+    if (process.env.BRAIN_BROWSER === '1' || process.env.CHAT_BROWSER === '1') {
+      const profile = await customer('brain');
+      await customer('brain', { ...profile, memory_enabled: true }, 200, 'PUT');
       await (await import('./chat-browser.js')).checkChat(base, bob.token, agent_id);
+    }
     const priorKey = config.ghostAi.providers.anthropic.apiKey;
     config.ghostAi.providers.anthropic.apiKey = '';
     const beforeFailure = calls.length;
@@ -480,6 +485,9 @@ export async function testPlatform({ base, query, call, admin, alice, bob, agent
     const nextQuestion = await call(buyer.token, '/api/member/studio/chat/onboarding', { step: 0, answer: 'We make practical products for busy families.' });
     assert.equal(nextQuestion.field, 'description');
     assert.equal((await query('SELECT profile->>\'company\' company FROM ai_brains WHERE user_id=$1', [buyer.user.id])).rows[0].company, 'We make practical products for busy families.');
+    await (await import('./workspace-journey.js')).workspaceJourney({
+      call, query, owner, buyer, password, alice, agent_id, specialist, models, prompts,
+    });
     const { commissions } = await affiliate();
     assert.equal(commissions.length, 1);
     assert.equal(Number(commissions[0].commission_amount), 380);

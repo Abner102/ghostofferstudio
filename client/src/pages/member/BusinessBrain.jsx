@@ -20,6 +20,7 @@ const fields = {
   marketing: 'Marketing information',
   customers: 'Customer information your AI team may use',
   operations: 'How your business works',
+  decisions: 'Important decisions',
   faq: 'Questions customers often ask',
   instructions: 'Guidance for your AI team',
 };
@@ -108,7 +109,7 @@ export default function BusinessBrain({ subscriptions, start }) {
                 ['Business overview', ['company', 'description']],
                 ['Products and customers', ['products', 'pricing', 'audience', 'customers']],
                 ['Goals and preferences', ['regions', 'goals', 'challenges', 'preferences', 'brand', 'marketing']],
-                ['How the business works', ['policies', 'operations', 'faq', 'instructions']],
+                ['How the business works', ['policies', 'operations', 'decisions', 'faq', 'instructions']],
               ].map(([group, keys]) => (
                 <fieldset key={group} className="grid gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
                   <legend className="px-1 text-sm font-semibold text-slate-800">{group}</legend>
@@ -120,12 +121,20 @@ export default function BusinessBrain({ subscriptions, start }) {
                   ))}
                 </fieldset>
               ))}
+              {Object.entries(settings.profile.agent_context || {}).map(([slug, value]) => (
+                <label key={slug} className="block text-sm font-medium">
+                  Previous setup notes · {slug}
+                  <textarea className="input mt-1" maxLength={12000} value={value} onChange={e =>
+                    setSettings({ ...settings, profile: { ...settings.profile,
+                      agent_context: { ...settings.profile.agent_context, [slug]: e.target.value } } })} />
+                </label>
+              ))}
               <details className="rounded-xl bg-slate-50 p-4">
                 <summary className="cursor-pointer text-sm font-medium">Privacy and saved preferences</summary>
                 <div className="mt-4 space-y-3">
                   <label className="flex gap-2 text-sm">
                     <input type="checkbox" checked={settings.memory_enabled} onChange={(e) => setSettings({ ...settings, memory_enabled: e.target.checked })} />
-                    Let AI employees save preferences you approve.
+                    Save business facts and preferences from chat in empty profile fields and use saved memories.
                   </label>
                   <label className="flex gap-2 text-sm">
                     <input type="checkbox" checked={settings.allow_support} onChange={(e) => setSettings({ ...settings, allow_support: e.target.checked })} />

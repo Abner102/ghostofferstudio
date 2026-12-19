@@ -64,6 +64,7 @@ const GROUPS = [
     'AI System',
     [
       ['/admin/ghost-ai', 'AI Chat', Bot, true],
+      ['/admin/ghost-ai?view=brain', 'Agent setup', Bot, true],
       ['/admin/models', 'AI Model Management', Cpu],
       ['/admin/brains', 'Business Brain Management', Layers],
       ['/admin/mcp', 'MCP Management', Plug],
@@ -246,7 +247,6 @@ export default function AdminLayout() {
                 '/admin/features',
                 '/admin/questions',
                 '/admin/members',
-                '/admin/ghost-ai',
                 '/admin/campaigns',
               ].includes(location.pathname) && (
                 <div className="mb-4 flex flex-wrap gap-2">

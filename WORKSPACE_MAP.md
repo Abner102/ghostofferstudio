@@ -1,5 +1,7 @@
 # WORKSPACE_MAP.md - Complete Project Directory Documentation
 
+For the customer chat, see the [Workspace code map](WORKSPACE-CHAT.md#code-map). Start at `client/src/pages/member/WorkspaceChat.jsx` and `server/src/routes/workspace-chat.js`. Database changes live in `server/src/db/chat.sql`.
+
 ## ROOT DIRECTORY
 
 ```

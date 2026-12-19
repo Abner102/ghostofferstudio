@@ -23,3 +23,30 @@ CREATE TABLE IF NOT EXISTS studio_chat_onboarding(
  updated_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE studio_chat_onboarding ENABLE ROW LEVEL SECURITY;
+
+-- A workspace conversation belongs to a person. Each turn keeps its own
+-- specialist and subscription, even when the next turn changes specialist.
+ALTER TABLE ai_conversations ADD COLUMN IF NOT EXISTS workspace_chat boolean NOT NULL DEFAULT false;
+CREATE UNIQUE INDEX IF NOT EXISTS chat_owner ON ai_conversations(user_id,id);
+CREATE UNIQUE INDEX IF NOT EXISTS chat_assignment ON ai_agent_subscriptions(user_id,agent_id,id);
+CREATE INDEX IF NOT EXISTS chat_recent ON ai_conversations(user_id,updated_at DESC,id);
+DO $chat$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_constraint WHERE conname='chat_assignment_owner'
+                 AND conrelid='ai_agent_executions'::regclass) THEN
+    ALTER TABLE ai_agent_executions DROP CONSTRAINT ai_turn_owner;
+    ALTER TABLE ai_agent_executions ADD CONSTRAINT ai_turn_owner
+      FOREIGN KEY(user_id,conversation_id) REFERENCES ai_conversations(user_id,id);
+    ALTER TABLE ai_agent_executions ADD CONSTRAINT chat_assignment_owner
+      FOREIGN KEY(user_id,agent_id,subscription_id) REFERENCES ai_agent_subscriptions(user_id,agent_id,id)
+      DEFERRABLE INITIALLY DEFERRED;
+    ALTER TABLE studio_projects ADD CONSTRAINT chat_project_owner
+      FOREIGN KEY(user_id,conversation_id) REFERENCES ai_conversations(user_id,id)
+      DEFERRABLE INITIALLY DEFERRED;
+    UPDATE ai_conversations c SET workspace_chat=true
+      WHERE EXISTS (SELECT FROM ai_agent_executions e WHERE e.user_id=c.user_id AND e.conversation_id=c.id
+                    AND e.source='website' AND jsonb_typeof(e.request_data->'chat')='object')
+        AND NOT EXISTS (SELECT FROM ai_agent_executions e WHERE e.user_id=c.user_id
+                        AND e.conversation_id=c.id AND e.source<>'website');
+  END IF;
+END $chat$;

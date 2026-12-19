@@ -2,6 +2,7 @@
 // The server decides which rooms a member sees and only sends links while a room is open.
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import YoutubeLive from './YoutubeLive';
 import { ArrowRight, CalendarClock, ExternalLink, Lock, Radio, Users } from 'lucide-react';
 import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
@@ -84,7 +85,8 @@ export default function LiveRooms() {
         <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><Radio className="h-6 w-6 text-red-600" /> Live</h1>
         <p className="mt-1 text-sm text-slate-600">Join our live sessions here.</p>
       </div>
-      {rooms.length === 0 ? <EmptyState icon={Radio} title="No live right now" text="When a live starts or is planned for you, it will appear here." />
+      <YoutubeLive />
+      {rooms.length === 0 ? <EmptyState icon={Radio} title="No other live rooms" text="Additional meeting rooms will appear here when scheduled." />
         : <div className="space-y-6">{rooms.map((r) => <Room key={r.key} room={r} />)}</div>}
     </div>
   );

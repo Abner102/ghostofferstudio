@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Panel, Cards, primary } from './PlatformKit';
+import { Panel, Cards, btn, primary } from './PlatformKit';
 export default function AdminModels() {
   return (
     <Panel

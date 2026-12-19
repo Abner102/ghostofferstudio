@@ -11,7 +11,6 @@ import {
   Crown,
   ChevronDown,
   FolderDown,
-  Home,
   Key,
   LayoutGrid,
   LifeBuoy,
@@ -34,9 +33,7 @@ import { Logo, TierBadge, PageLoader } from '../../components/ui';
 import InstallApp from '../../components/InstallApp';
 
 const NAV = [
-  ['/dashboard', 'Home', Home, true],
   ['/dashboard/ai/workspace', 'AI Workspace', Sparkles],
-  ['/dashboard/ai/agents', 'My AI Team', Users],
   ['/dashboard/ai/brain', 'My Business', BookOpen],
   ['/dashboard/ai/activity', 'My Tasks', ClipboardList],
   ['/dashboard/ai/plans', 'Plans & usage', CreditCard],
@@ -44,9 +41,8 @@ const NAV = [
   ['/dashboard/ai/settings', 'Settings', Settings],
 ];
 const MORE_NAV = [
+  ['/dashboard/ai/agents', 'Specialist permissions', Users],
   ['/dashboard/agents', 'Explore AI employees', Bot],
-  ['/dashboard/ai/plugins', 'Connected applications', LayoutGrid],
-  ['/dashboard/ai/plans', 'Plan and payments', Crown],
   ['/dashboard/ai/automation', 'Scheduled briefings', CalendarDays],
   ['/dashboard/ai/conversations', 'Conversation history', MessageCircleQuestion],
   ['/dashboard/ai/connections', 'Connect ChatGPT or Claude', Sparkles],
@@ -72,8 +68,8 @@ export default function MemberLayout() {
   const [unread, setUnread] = useState(0);
   const [annUnread, setAnnUnread] = useState(0);
   const [live, setLive] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
   const location = useLocation();
+  const [collapsed, setCollapsed] = useState(() => location.pathname === '/dashboard/ai/workspace');
 
   useEffect(() => {
     setOpen(false);
@@ -115,7 +111,7 @@ export default function MemberLayout() {
     <nav className="flex h-full flex-col" aria-label="Member">
       <div className={`flex items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-5'} py-5`}>
         <div className={collapsed ? 'lg:hidden' : ''}><Logo /></div>
-        {collapsed && <NavLink to="/dashboard" className="hidden lg:block" aria-label="Ghost Offers home"><img src="/favicon.svg" alt="" className="h-9 w-9" /></NavLink>}
+        {collapsed && <NavLink to="/dashboard/ai/workspace" className="hidden lg:block" aria-label="Ghost Offers home"><img src="/favicon.svg" alt="" className="h-9 w-9" /></NavLink>}
         <button type="button" className="hidden rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 lg:block" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
           {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
         </button>

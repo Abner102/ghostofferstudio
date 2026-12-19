@@ -5,7 +5,7 @@ import {
   Sparkles, Users, Wrench, XCircle,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { homePathFor, useAuth } from '../lib/auth';
+import { coursePathFor as homePathFor, useAuth } from '../lib/auth';
 import { formatDate, formatDateTime, naira, personalize } from '../lib/format';
 import VideoPlayer from '../components/VideoPlayer';
 import PlanCards from '../components/PlanCards';

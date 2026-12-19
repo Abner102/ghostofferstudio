@@ -1,5 +1,13 @@
 # CHANGELOG.md - Development Milestones and Changes
 
+## Subscription-based customer chat
+
+- Made chat the member landing page and separated history, composition, streaming and message controls.
+- Added automatic routing across authorized specialists, multi-part projects, optional guided setup and editable profile learning.
+- Added a compact workspace API, owner constraints and durable conversation history across plan changes. Kept external MCP sessions separate.
+- Restored Super Admin access to specialist setup and added model, file and tool controls. Prevented repeated promotional switches from stacking grants.
+- Added a paid customer journey and responsive browser coverage. See [release checks](WORKSPACE-CHAT.md).
+
 ## Startup loading fallback
 
 - Added a pre-React recovery message and reload action when the app bundle does not mount.

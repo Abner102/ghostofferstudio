@@ -1,6 +1,6 @@
 import Workforce from './Workforce';
 import { useState, useEffect, useRef } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, ArrowUpRight, CalendarClock, Cpu, PlugZap, Sparkles, Wallet } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -201,11 +201,12 @@ function Plans({ data, act, busy, verify, reload }) {
                     year = annual && kind !== 'topup',
                     down = switching && p.agent_limit < current.plan.agent_limit;
                   const purchase = { code: p.code, period: year ? 'annual' : 'monthly' };
+                  const free = kind === 'workspace' && data.paymentRequired === false;
                   return (
                     <article key={p.code} className="card flex min-w-0 flex-col gap-3 break-words p-5">
                       <h3 className="font-semibold text-brand-blue">{p.name}</h3>
                       <strong className="text-xl">
-                        {money(year ? p.annual_total : p.total, p.options.currency)}{' '}
+                        {free ? 'Free access' : money(year ? p.annual_total : p.total, p.options.currency)}{' '}
                         {kind !== 'topup' && <small className="text-xs">/ {year ? 'year' : p.days + ' days'}</small>}
                       </strong>
                       <div className="flex-1 space-y-2 text-sm">
@@ -257,7 +258,7 @@ function Plans({ data, act, busy, verify, reload }) {
                           if (
                             switching &&
                             !confirm(
-                              down
+                              free ? 'Switch plans for the rest of this free term? Usage carries over and the credit allowance will be adjusted.' : down
                                 ? 'Schedule a downgrade at renewal? Previous agents have ' +
                                     (current.plan.options?.grace ?? 7) +
                                     ' grace days.'
@@ -270,6 +271,7 @@ function Plans({ data, act, busy, verify, reload }) {
                       >
                         {kind === 'topup'
                           ? 'Buy tokens'
+                          : free && included.length ? 'Activate free access'
                           : switching
                             ? down
                               ? 'Schedule downgrade'
@@ -572,6 +574,7 @@ function Plugins({ data, act, busy }) {
 }
 export default function Studio({ section }) {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams(),
     started = useRef(false);
   const [data, set] = useState(null),
@@ -585,7 +588,7 @@ export default function Studio({ section }) {
   }, [section]);
   async function load() {
     try {
-      set(await api(base));
+      set(await api(section === 'workspace' ? base + '/chat' : base));
       fail('');
     } catch (e) {
       fail(e.message);
@@ -596,6 +599,11 @@ export default function Studio({ section }) {
     try {
       const r = await api(base + '/verify/' + encodeURIComponent(ref));
       toast(r.paid ? 'Payment verified' : 'Payment ' + r.status);
+      if (r.paid && user.role === 'member') {
+        const info = await api(base);
+        if (info.passes.some(p => p.kind === 'workspace' && p.active && p.reference === ref))
+          return navigate(root + 'workspace', { replace: true });
+      }
       await load();
     } catch (e) {
       toast(e.message, 'error');
@@ -611,6 +619,7 @@ export default function Studio({ section }) {
         window.location.assign(r.authorizationUrl || r.url);
         return;
       }
+      if (path === 'checkout' && (r.freeAccess || r.trial)) return navigate(root + 'workspace');
       if (path === 'decision' && body.action === 'email')
         toast(
           r.status === 'sent' ? 'Accepted for delivery' : 'Email ' + r.status,
@@ -643,15 +652,11 @@ export default function Studio({ section }) {
     }
   }, []);
   if (!data) return error ? <ErrorBox error={error} onRetry={load} /> : <PageLoader />;
-  const roster = data.workforce.roster.filter((a) => a.enabled);
-  const selected = roster.find((a) => a.id === params.get('agent')) || null;
   if (section === 'workspace' && user?.role === 'super_admin') return <PlainAssistant />;
   if (section === 'workspace')
     return (
       <WorkspaceChat
-        key={selected?.id || 'workspace'}
-        agent={selected}
-        chooseAgent={(id) => setParams({ agent: id })}
+        key={user.id}
         {...{ data, load }}
       />
     );

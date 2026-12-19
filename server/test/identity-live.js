@@ -98,10 +98,11 @@ export async function identityAndLive({ base, call, connect, query, admin, alice
       request_key: randomUUID(), task: 'Prepare a campaign for my bakery.',
     }, 202);
     assert.equal(routed.agent_id, id, 'an unassigned prompt routes to the entitled agent using its plan and setup');
-    const clarification = await call(workspaceBuyer.token, '/api/member/studio/chat/send', {
+    const general = await call(workspaceBuyer.token, '/api/member/studio/chat/send', {
       request_key: randomUUID(), task: 'Help with my business.',
-    }, 200);
-    assert.ok(clarification.clarification, 'an ambiguous prompt asks for more detail');
+    }, 202);
+    assert.equal(general.agent_id, id, 'general questions reach the model without requiring a specialist choice');
+    await call(workspaceBuyer.token, '/api/member/studio/chat/stop', { id: general.id }, 200);
     await call(workspaceBuyer.token, '/api/member/studio/chat/stop', { id: routed.id }, 200);
     await call(workspaceBuyer.token, '/api/member/studio/chat/stop', { id: answer.id }, 200);
     await query("UPDATE studio_passes SET stopped_at=now() WHERE user_id=$1 AND kind='workspace' AND access_source='promotional'", [workspaceBuyer.user.id]);

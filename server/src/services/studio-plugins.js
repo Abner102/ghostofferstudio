@@ -319,6 +319,7 @@ async function read(provider, token, input = '') {
 export async function pluginTool(user, agent, steps, channel) {
   const pass = await passFor(user, channel);
   if (!pass || !pass.plan.plugin_limit) throw forbidden('An eligible service plan is required.');
+  if (pass.plan.options?.integration_reads === false) throw forbidden('Integration reads are disabled on this plan.');
   if(channel==='workspace')await requireSlot(user,agent,pass,{query});
   if (channel === 'mcp' && !(await mcpAgents(user, pass)).some((a) => a.agent_id === agent)) throw forbidden();
   const { rows } = await query(

@@ -42,7 +42,7 @@ export async function runBrain(job, agent, answers) {
   const { task, parameters, context, chat } = job.request_data;
   const { user_id: userId, agent_id: agentId, conversation_id: id } = job;
   const { workflow: matched, guidance } = await resources(job.version_id, task);
-  const workflow = job.request_data.projectId || chat?.plugin || chat?.documents?.length ? null : matched;
+  const workflow = job.request_data.projectId || chat?.onboarding || chat?.plugin || chat?.documents?.length ? null : matched;
   const tools = !job.request_data.useBrain
     ? []
     : workflow?.steps || ['search_business_knowledge', 'read_memory', 'read_history'];
@@ -86,7 +86,13 @@ export async function runBrain(job, agent, answers) {
   const guard = outputGuard([agent.system_prompt, guidance, JSON.stringify(agent.execution_config)]);
   let integration;
   if (chat?.plugin) {
-    integration = await pluginTool(userId, agentId, [chat.plugin], 'workspace');
+    try {
+      integration = await pluginTool(userId, agentId, [chat.plugin], 'workspace');
+    } catch {
+      throw Object.assign(Error('Integration unavailable'), {
+        publicMessage: 'Could not read the connected account. Check its permissions or reconnect it.',
+      });
+    }
     trace.tools.push(chat.plugin.operation);
   }
   const completion = await executeWithModelProvider({

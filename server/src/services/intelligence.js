@@ -15,8 +15,8 @@ export function nativeAssignment(code, env = process.env) {
 
 export function tierFor(plan) {
   if (plan?.kind !== 'workspace') return null;
-  if (Object.hasOwn(tiers, plan.code)) return plan.code;
   if (Object.hasOwn(tiers, plan.options?.intelligence)) return plan.options.intelligence;
+  if (Object.hasOwn(tiers, plan.code)) return plan.code;
   // Older Workspace snapshots had one explicit premium entitlement.
   return plan.premium ? 'premium' : plan.code === 'professional' ? 'pro' : 'basic';
 }

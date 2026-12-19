@@ -167,10 +167,10 @@ export async function runTool(name, input, userId, source = 'website', grants = 
   if (remote) {
     let target = agentId;
     if (cid)
-      target = (await one('SELECT agent_id FROM ai_conversations WHERE user_id=$1 AND id=$2', [userId, cid])).agent_id;
+      target = (await one('SELECT agent_id FROM ai_conversations WHERE user_id=$1 AND id=$2 AND NOT workspace_chat', [userId, cid])).agent_id;
     if (args.execution_id || args.task_id)
       target = (
-        await one('SELECT agent_id FROM ai_agent_executions WHERE user_id=$1 AND id=$2', [
+        await one("SELECT agent_id FROM ai_agent_executions WHERE user_id=$1 AND id=$2 AND jsonb_typeof(request_data->'chat') IS DISTINCT FROM 'object'", [
           userId,
           args.execution_id || args.task_id,
         ])
@@ -273,7 +273,7 @@ export async function runTool(name, input, userId, source = 'website', grants = 
       ]);
     case 'list_conversations':
       return list(
-        'SELECT id,title,updated_at FROM ai_conversations WHERE user_id=$1 AND agent_id=$2 AND archived_at IS NULL ORDER BY updated_at DESC,id LIMIT 25 OFFSET $3',
+        'SELECT id,title,updated_at FROM ai_conversations WHERE user_id=$1 AND agent_id=$2 AND NOT workspace_chat AND archived_at IS NULL ORDER BY updated_at DESC,id LIMIT 25 OFFSET $3',
         [userId, agentId, offset],
       );
     case 'get_conversation_history':
@@ -301,8 +301,9 @@ export async function runTool(name, input, userId, source = 'website', grants = 
     case 'list_agent_tasks':
       return list(
         `SELECT id,status,conversation_id,source,error_message,created_at,finished_at FROM ai_agent_executions
-      WHERE user_id=$1 AND agent_id=$2 ORDER BY created_at DESC,id LIMIT 25 OFFSET $3`,
-        [userId, agentId, offset],
+      WHERE user_id=$1 AND agent_id=$2 AND (NOT $4::boolean OR jsonb_typeof(request_data->'chat') IS DISTINCT FROM 'object')
+      ORDER BY created_at DESC,id LIMIT 25 OFFSET $3`,
+        [userId, agentId, offset, remote],
       );
     case 'cancel_agent_task':
       return cancelAgentExecution(userId, args.task_id);

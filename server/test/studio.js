@@ -40,16 +40,25 @@ export async function offer({ admin, call, asBuyer, alice, registered, promotion
   const promoShop = (name = '', ...args) => asPromotionalBuyer('member/studio' + name, ...args);
   const invoicesBefore = Number((await query('SELECT count(*) n FROM studio_invoices WHERE user_id=$1', [promotionalBuyer.user.id])).rows[0].n);
   let promotionalPass;
+  const originalBalance = (await promoShop()).balance;
   for (const code of ['basic', 'pro', 'premium']) {
     const promo = await promoShop('/checkout', { code });
     assert.equal(promo.freeAccess, true, `${code} selection activates without payment`);
     promotionalPass = (await query("SELECT id,plan,access_source FROM studio_passes WHERE user_id=$1 AND kind='workspace' AND stopped_at IS NULL", [promotionalBuyer.user.id])).rows[0];
     assert.equal(promotionalPass.access_source, 'promotional');
     assert.equal(promotionalPass.plan.code, code);
+    assert.equal((await promoShop()).balance, originalBalance + promotionalPass.plan.tokens,
+      'switching between free plans replaces the allowance instead of stacking credits');
     assert.equal((await query('SELECT 1 FROM studio_selections WHERE pass_id=$1 AND agent_id=$2', [promotionalPass.id, agent_id])).rowCount, 1);
   }
   assert.equal((await query('SELECT count(*) n FROM studio_invoices WHERE user_id=$1', [promotionalBuyer.user.id])).rows[0].n, invoicesBefore);
   assert.equal((await query('SELECT 1 FROM ai_brains WHERE user_id=$1', [promotionalBuyer.user.id])).rowCount, 1);
+  const grantedBalance = (await promoShop()).balance;
+  await promoShop('/checkout', { code: 'basic' });
+  const renewed = await promoShop('/checkout', { code: 'premium' });
+  promotionalPass = (await query('SELECT id FROM studio_passes WHERE id=$1 AND user_id=$2',
+    [renewed.passId, promotionalBuyer.user.id])).rows[0];
+  assert.equal((await promoShop()).balance, grantedBalance);
   await manage('/payment-control', { enforcement_enabled: true, reason: 'Integration test restore' });
   assert.equal((await promoShop()).passes.find((p) => p.id === promotionalPass.id).active, true);
   assert.ok((await promoShop('/checkout', { code: 'basic' })).authorizationUrl, 'new selection requires checkout after enforcement is enabled');

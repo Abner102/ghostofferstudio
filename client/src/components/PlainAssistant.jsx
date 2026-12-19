@@ -26,7 +26,7 @@ export default function PlainAssistant({ compact = false }) {
     finally { setBusy(false); }
   }
 
-  return <main className={`mx-auto flex w-full max-w-4xl flex-col gap-4 ${compact ? 'min-h-[calc(100dvh-9rem)] py-3' : 'h-[calc(100dvh-9rem)] py-4'}`}>
+  return <section aria-label="Admin chat" className={`mx-auto flex w-full max-w-4xl flex-col gap-4 ${compact ? 'min-h-[calc(100dvh-9rem)] py-3' : 'h-[calc(100dvh-9rem)] py-4'}`}>
     <header className="flex items-start gap-3">
       <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-800"><Bot size={22} /></span>
       <div><p className="text-xs font-semibold uppercase tracking-[.15em] text-emerald-800">Your AI</p><h1 className="mt-1 text-2xl font-semibold text-slate-950">Chat</h1><p className="mt-1 text-sm text-slate-600">Say hello, ask a question, or tell me what you’re working on. Chat naturally.</p></div>
@@ -43,5 +43,5 @@ export default function PlainAssistant({ compact = false }) {
       <div className="mt-2 flex items-center justify-between gap-3 border-t border-slate-100 pt-2"><span className="text-xs text-slate-500">{remaining} messages left today</span><button className="btn btn-green" disabled={busy || !message.trim() || remaining < 1} aria-label="Send message">{busy ? 'Thinking…' : <><ArrowUp size={17} /> Send</>}</button></div>
     </form>
     {turns.length > 0 && <button type="button" className="self-start text-xs text-slate-500 hover:text-slate-800" onClick={() => { setTurns([]); setError(''); }}><RotateCcw className="mr-1 inline h-3 w-3" />New chat</button>}
-  </main>;
+  </section>;
 }

@@ -30,7 +30,7 @@ export async function workforce(user, pass, client = { query }) {
       AND b.status='paid' AND b.is_addon AND ai_direct_access(s.id)='purchase') AS extra
     FROM ai_agent_subscriptions s JOIN ai_agents a ON a.id=s.agent_id
     WHERE s.user_id=$1 AND ai_access_basis(s.id) IS NOT NULL AND a.status='published'
-    ORDER BY s.created_at,s.id`,
+    ORDER BY selected DESC,s.created_at,s.id`,
     [user, pass?.id || null],
   );
   let used = 0,

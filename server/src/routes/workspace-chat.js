@@ -6,11 +6,10 @@ import { ah, badRequest, conflict, forbidden, notFound, parse } from '../utils/h
 import { enqueueAgentExecution, cancelAgentExecution } from '../services/agent-engine.js';
 import { passFor } from '../services/studio-billing.js';
 import { requireSlot } from '../services/workforce.js';
-import { pluginTool } from '../services/studio-plugins.js';
-import { startProject } from '../services/projects.js';
+import { dispatchChat } from '../services/chat-dispatch.js';
+import { chatWorkspace } from '../services/chat-workspace.js';
 import { sendEmail } from '../services/email.js';
 import { audit } from '../services/audit.js';
-import { routeWorkspaceRequest } from '../services/workspace-router.js';
 
 const router = Router(),
   id = z.string().uuid(),
@@ -31,7 +30,7 @@ const onboarding = [
   ['challenges', 'What would you like your AI team to help you solve first?'],
 ];
 const owned = `FROM ai_conversations c JOIN ai_agent_subscriptions s ON s.user_id=c.user_id AND s.agent_id=c.agent_id
- WHERE c.user_id=$1 AND ai_access_basis(s.id) IS NOT NULL`;
+ WHERE c.user_id=$1 AND (c.workspace_chat OR ai_access_basis(s.id) IS NOT NULL)`;
 async function active(user, agent, db = { query }) {
   const pass = await passFor(user, 'workspace', db);
   if (!pass) throw forbidden('An active Workspace subscription is required.');
@@ -59,6 +58,10 @@ async function onboardingState(user, db = { query }) {
     field: status === 'complete' ? null : onboarding[step][0],
   };
 }
+
+router.get('/', ah(async (req, res) => {
+  res.json(await chatWorkspace(req.user.id));
+}));
 
 router.get('/onboarding', ah(async (req, res) => {
   res.json(await onboardingState(req.user.id));
@@ -152,7 +155,10 @@ router.get(
     const { rows } = await query(
       `SELECT c.id,c.title,c.updated_at,c.archived_at,c.agent_id,a.name AS agent_name
   FROM ai_conversations c JOIN ai_agent_subscriptions s ON s.user_id=c.user_id AND s.agent_id=c.agent_id
-  JOIN ai_agents a ON a.id=c.agent_id WHERE c.user_id=$1 AND ai_access_basis(s.id) IS NOT NULL
+  JOIN ai_agents a ON a.id=c.agent_id WHERE c.user_id=$1 AND (c.workspace_chat OR ai_access_basis(s.id) IS NOT NULL)
+  AND NOT EXISTS (SELECT FROM ai_agent_executions internal WHERE internal.user_id=$1 AND internal.conversation_id=c.id
+    AND internal.request_data->>'projectId' IS NOT NULL AND NOT EXISTS (
+      SELECT FROM studio_projects p WHERE p.user_id=$1 AND p.conversation_id=c.id))
   AND ($2::uuid IS NULL OR c.agent_id=$2) AND (c.archived_at IS NOT NULL)=$3
   AND ($4='' OR strpos(lower(c.title),lower($4))>0 OR EXISTS(
    SELECT FROM ai_agent_executions e WHERE e.user_id=$1 AND e.conversation_id=c.id AND
@@ -168,9 +174,10 @@ router.get(
   '/threads/:id',
   ah(async (req, res) => {
     const args = [req.user.id, parse(id, req.params.id)];
-    const thread = await one(`SELECT c.id,c.title,c.agent_id,c.archived_at ${owned} AND c.id=$2`, args);
+    const thread = await one(`SELECT c.id,c.title,c.agent_id,c.archived_at,c.workspace_chat,
+      s.interview->>'onboarding_status' AS onboarding_status ${owned} AND c.id=$2`, args);
     const { rows } = await query(
-      `SELECT e.id,e.created_at,e.source,e.status,e.error_message,e.input_tokens,e.output_tokens,
+      `SELECT e.id,e.agent_id,e.created_at,e.source,e.status,e.error_message,e.input_tokens,e.output_tokens,
  CASE WHEN e.request_data->'chat'->>'onboarding'='true' THEN NULL
  ELSE coalesce(e.request_data->'chat'->>'objective',e.request_data->>'task') END AS message,
  (e.request_data->'chat'->>'onboarding'='true') AS onboarding,e.result_data->>'text' AS reply,
@@ -264,72 +271,7 @@ router.post(
         .strict(),
       req.body,
     );
-    const user = req.user.id;
-    let agent = d.agent;
-    if (d.conversation_id) {
-      const thread = await one(`SELECT c.agent_id ${owned} AND c.id=$2`, [user, d.conversation_id]);
-      if (agent && agent !== thread.agent_id) throw forbidden('Continue this conversation with its assigned specialist.');
-      agent = thread.agent_id;
-    }
-    if (!agent) {
-      const route = await routeWorkspaceRequest(user, d.task);
-      if (route.unavailable || route.clarification) return res.json(route);
-      agent = route.agent_id;
-    }
-    await active(user, agent);
-    if (d.specialists.length) {
-      if (d.documents.length || d.plugin) throw badRequest('Share findings with the team through the Business Brain.');
-      if (d.task.length > 5000) throw badRequest('Keep a project brief under 5,000 characters.');
-      const project = await startProject(user, { ...d, agent, lead: agent, objective: d.task });
-      return res.status(202).json({ ...project, team: true, agent_id: agent });
-    }
-    if (d.plugin) {
-      const tools = await pluginTool(user, agent, null, 'workspace');
-      if (!tools.some((t) => t.connection_id === d.plugin.connection_id && t.operation === d.plugin.operation))
-        throw forbidden('Integration unavailable.');
-    }
-    const job = await enqueueAgentExecution({
-      userId: user,
-      agentId: agent,
-      source: 'website',
-      task: d.task,
-      conversation_id: d.conversation_id,
-      chat: { documents: d.documents, plugin: d.plugin || null },
-      idempotency_key: 'chat-' + d.request_key,
-    });
-    if (d.conversation_id) {
-      const { rows: [initialization] } = await query(`SELECT s.id,s.interview,a.slug FROM ai_conversations c
-        JOIN ai_agent_subscriptions s ON s.user_id=c.user_id AND s.agent_id=c.agent_id
-        JOIN ai_agents a ON a.id=c.agent_id
-        WHERE c.user_id=$1 AND c.id=$2 AND c.agent_id=$3 AND ai_access_basis(s.id) IS NOT NULL
-        AND s.interview->>'onboarding_status' IN ('started','learning')
-        AND EXISTS(SELECT FROM ai_agent_executions o WHERE o.user_id=c.user_id AND o.agent_id=c.agent_id
-          AND o.conversation_id=c.id AND o.request_data->'chat'->>'onboarding'='true')`, [user, d.conversation_id, agent]);
-      if (initialization) {
-        await withTransaction(async (client) => {
-          await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [user]);
-          const { rows: [locked] } = await client.query('SELECT interview FROM ai_agent_subscriptions WHERE id=$1 AND user_id=$2 FOR UPDATE',
-            [initialization.id, user]);
-          if (locked?.interview?.onboarding_last_request === d.request_key) return;
-          const previous = locked?.interview?.onboarding_context || '';
-          const context = (previous + `\nCustomer: ${d.task.slice(0, 2000)}`).slice(-12000);
-          await client.query(`UPDATE ai_agent_subscriptions SET interview=interview||jsonb_build_object(
-            'onboarding_status','learning','onboarding_context',$3::text,'onboarding_last_request',$4::text),updated_at=now() WHERE id=$1 AND user_id=$2`,
-          [initialization.id, user, context, d.request_key]);
-          const { rows: [brain] } = await client.query('SELECT profile,memory_enabled FROM ai_brains WHERE user_id=$1 FOR UPDATE', [user]);
-          const profile = brain?.profile || {};
-          const agentContext = { ...(profile.agent_context || {}), [initialization.slug]: context };
-          await client.query(`UPDATE ai_brains SET profile=jsonb_set(profile,'{agent_context}',$2::jsonb,true),updated_at=now()
-            WHERE user_id=$1`, [user, JSON.stringify(agentContext)]);
-          if (brain?.memory_enabled) {
-            await client.query(`INSERT INTO ai_memories(user_id,agent_id,key,value) VALUES($1,$2,'onboarding_context',$3)
-              ON CONFLICT(user_id,agent_id,key) DO UPDATE SET value=excluded.value,updated_at=now()`,
-            [user, agent, context]);
-          }
-        });
-      }
-    }
-    res.status(202).json({ ...job, agent_id: agent });
+    res.status(202).json(await dispatchChat(req.user.id, d));
   }),
 );
 
@@ -406,7 +348,8 @@ router.post(
     AND status='succeeded' AND conversation_id IS NOT NULL AND ai_access_basis(subscription_id) IS NOT NULL`,
       [req.user.id, execution],
     );
-    await active(req.user.id, agent_id);
+    const pass = await active(req.user.id, agent_id);
+    if (pass.plan.options?.chat_email === false) throw forbidden('Chat email is disabled on this plan.');
     const draft = await one(
       `INSERT INTO studio_chat_mail(id,user_id,execution_id,recipient,subject,body) VALUES($1,$2,$3,$4,$5,$6)
    RETURNING id,recipient,subject,body`,
@@ -429,6 +372,7 @@ router.post(
         c,
       );
       const pass = await active(user, m.agent_id, c);
+      if (pass.plan.options?.chat_email === false) throw forbidden('Chat email is disabled on this plan.');
       if (pass.plan.trial && m.recipient.toLowerCase() !== req.user.email.toLowerCase())
         throw forbidden('Trial briefings can only go to your account.');
       const { n } = await one(

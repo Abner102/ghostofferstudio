@@ -1,49 +1,80 @@
-git# Customer AI Workspace
+# Customer AI Workspace
 
-After login and required account onboarding, customers land directly in **AI Workspace**. `/dashboard` also resolves to the Workspace chat. The in-chat sidebar opens New Chat, installed agents, recent conversations, My AI Brain, Files and Knowledge, Tasks and Briefings, Subscription and Settings. Clicking an installed agent opens its conversation immediately.
+Customers enter `/dashboard/ai/workspace` after registration or sign-in. Course onboarding stays optional. OAuth authorization retains its return path. The member chooses a Workspace plan in Plans & usage. An active paid or authorized promotional term provisions included published specialists and the customer's private Brain. Empty plans cannot be purchased. Trials retain the existing zero-credit policy.
 
-The unselected home view welcomes the customer, lists only entitled specialists, and keeps one composer ready. Customers can type a request without choosing a specialist; the server matches it against the authorized agents' pinned blueprint prompts and uploaded setup sources. Ambiguous requests receive a short clarification. If the strongest match is not available under the current plan, the server explains that the capability is unavailable. Chosen specialist and conversation IDs are saved together, and Recent Conversations searches across the customer's entitled agents.
+## Architecture
 
-On a customer's first visit to an installed agent, the server queues a real model response using that agent's pinned, published setup-folder instructions and onboarding configuration. It asks one relevant question at a time. The first initialization request is idempotent per customer and agent. Customer answers in that onboarding conversation are saved to the customer's private Business Brain profile and agent memory; the central setup template is unchanged. Customers can skip the interview or mark the agent ready, and normal chat remains available. Existing agent conversations are not overwritten.
+| Responsibility | Before | Now |
+| --- | --- | --- |
+| Customer entry | Course onboarding and a full Studio account query preceded chat. | The session enters chat directly and retrieves a small account-scoped Workspace response. |
+| Conversation | A thread and every execution shared one agent. A generic request could receive a local clarification. | A Workspace thread belongs to the user. Each turn records the specialist and subscription that executed it. Ambiguous prompts use the previous eligible role or a default eligible assistant. |
+| Routing and work | The first match stayed selected and teams required manual selection. | Each new prompt can switch roles. Strong distinct clause matches can use a bounded team. The coordinator returns one report to the original thread. |
+| Knowledge | Profile, onboarding, documents and per-agent notes had separate interfaces. Expiry cleanup could erase history and notes. | Optional guided answers and bounded first-person facts populate the editable profile. Expiry stops execution and preserves knowledge and chat. |
+| Operations | Setup APIs existed but the admin chat replaced the controls. | Super Admin AI Chat remains separate from Agent setup, model management and Subscription Management. |
 
-The chat supports conversation history/search, streaming responses, copy and regenerate, voice input where the browser supports speech recognition, and upload/selection of private Business Brain documents. Task execution, integration reads and briefings use the existing authenticated backend and approval checks. The conversation URL includes agent and conversation identifiers for reload.
+## Code map
 
-The Workspace opens directly into an expanded chat layout sized for the available screen. On smaller screens the conversation list and intelligence panel adapt above the chat area; account and integration controls remain reachable from its sidebar and dashboard navigation.
+- `client/src/lib/auth.jsx`, `App.jsx`, `pages/Onboarding.jsx` and `pages/member/MemberLayout.jsx` separate login from the optional course flow. `PushPrompt.jsx` stays off the chat surface. Scheduled live video remains accessible in Live sessions.
+- `Studio.jsx` handles plan selection, verified checkout return and workspace loading. `WorkspaceChat.jsx` coordinates the current thread. `ChatHistory.jsx`, `ChatWelcome.jsx`, `ChatMessages.jsx`, `ChatComposer.jsx`, `ChatTools.jsx`, `useChatStream.js` and `workspace-chat.css` cover conversation controls, Markdown, reports, dictation, attachments, approvals, streaming and mobile layout. `CommandCentre.jsx` links history to chat. `BusinessBrain.jsx` edits the shared profile and memories.
+- `pages/admin/AdminGhostAi.jsx`, `AdminLayout.jsx`, `AgentRepository.jsx`, `BrainAdmin.jsx` and `AgentQuestionnaireBuilder.jsx` expose existing setup, import, testing, versioning and legacy controls under `/admin/ghost-ai?view=brain`. `AdminStudio.jsx` configures plans. `AdminModels.jsx` provides connection checks. `components/PlainAssistant.jsx` hosts the separate Super Admin chat.
+- `server/src/routes/workspace-chat.js` validates input, scopes history, streams snapshots and enforces email permissions. `services/chat-workspace.js` projects active capabilities and usage. `chat-dispatch.js` serializes request retries and dispatch. `workspace-router.js` ranks authorized pinned settings, prompts, source excerpts and public expertise. `chat-memory.js` handles profile learning.
+- `agent-engine.js` and `projects.js` use the existing durable queue, cancellation, execution checks and metering. `brain-runtime.js`, `business-brain.js`, `brain-tools.js`, `routes/brains.js` and `routes/command-centre.js` handle private retrieval, knowledge management, history and MCP access. `ai-provider.js` keeps inference in the three-model gateway.
+- `routes/studio.js`, `services/studio-billing.js`, `workforce.js`, `intelligence.js` and `studio-plugins.js` apply pass snapshots, provisioning, model tiers, limits, connection grants and plan tool switches.
 
-Customer navigation keeps Home, My AI Team, AI Workspace, My Business, My Tasks and Settings visible. Less common learning, billing, integration and developer pages remain under **More**. The Home screen reads real customer task history and active employee assignments. A customer can now view and update their own Business information before activating an agent. Business information and documents are account-scoped; remote MCP access continues to check its subscription, agent grants and Business Brain permissions.
+## Storage and authorization
 
-New members can skip the optional welcome videos, membership details and program introduction to enter the dashboard. The server keeps existing memberships and creates Free membership only if the account does not yet have one.
+Run the normal migration on an isolated staging copy first. `server/src/db/chat.sql` adds `ai_conversations.workspace_chat` and marks existing web chat threads without external turns. It changes `ai_turn_owner` to enforce conversation ownership by user and conversation ID. Composite foreign keys also check the execution's user, agent and subscription and the project's user and conversation. It adds owner and recent-history indexes. Existing private tables keep RLS enabled. Browser roles do not query them directly. The API and worker use explicit owner predicates. No second account, message store or copy of the setup folders is created.
 
-Paid Workspace activation is confirmed on the server through Paystack transaction verification. The signed payment webhook uses the same verification path. Provisioning is idempotent: it creates the private customer Brain if needed, installs the agents included in the paid plan without a customer selection step, pins each instance to its published blueprint version, and grants the plan's configured intelligence tier and limits. A plan without an assigned, published agent cannot be purchased. A retried payment event does not duplicate passes, agent instances, or the deduplicated Workspace-ready notification.
+The conversation's agent ID records its latest role. Legacy single-agent and external conversations remain scoped to that agent. External clients cannot list or retrieve private Workspace threads through MCP. MCP still uses its own grants, resource-bound tokens, limits and external reasoning. Deploy the API and worker together. Older code assumes all turns in a thread have the same agent, so rolling back after handoffs needs a compatible reader or a coordinated restore.
 
-Agent onboarding is now initiated by the active assistant from its own approved setup. Customers can skip it or mark it complete and can continue ordinary chat throughout.
+## API contract
 
-Super Admins can open the same Workspace from **AI Workspace** in the admin navigation. Backend role checks grant them a private administrative Workspace and access records for published agents without a paid Workspace pass or customer token balance. Calls still use configured Ghost Intelligence models and are included in platform usage and cost records. Customer accounts continue to require their own subscriptions, agent entitlements and credits.
+All paths below require a signed-in session. Requests use the existing API helper. No client-supplied customer identifier is accepted for chat.
 
-## How requests run
+| Method and path under `/api/member` | Behavior |
+| --- | --- |
+| `GET /studio/chat` | New projection of active capabilities, branded model readiness, account usage, active tasks, connection labels and memory status. No billing history or private setup text. |
+| `POST /studio/chat/send` | Send a task, UUID request key and optional conversation ID, documents or granted integration read. Returns 202 with the execution or project ID, conversation ID, acting agent and newly saved field names. Existing explicit agent and team requests remain supported. |
+| `GET /studio/chat/threads` and `GET /studio/chat/threads/:id` | Search, paginate, read and resume owned history, including completed Workspace chats after expiry. A new execution needs current access. |
+| `PATCH /studio/chat/threads/:id` and `DELETE /studio/chat/threads/:id` | Rename, archive, restore or clear a conversation. Independent reports, billing, uploaded files and saved facts are separate. |
+| `GET /studio/chat/stream/:id` and `POST /studio/chat/stop` | Authenticated NDJSON snapshots and cancellation. Polling recovers after an interrupted connection. |
+| `GET /studio/chat/onboarding` and `POST /studio/chat/onboarding` | Optional one-question setup with skip and resume. Existing specialist setup endpoints remain compatible. |
+| `GET /brain`, `PUT /brain` and `POST /brain/tools/:name` | Review and correct business facts, clear fields, manage preferences, upload and delete indexed files. |
+| `POST /studio/chat/draft`, `POST /studio/chat/approve`, `POST /studio/decision` | Review before sending an email, cancel projects or explicitly save completed reports. |
+| `POST /studio/checkout` and `GET /studio/verify/:ref` | The server selects plan terms, verifies the provider reference, amount, status and currency, or checks the payment enforcement setting for promotional access. |
 
-- The chat routes live under `/api/member/studio/chat`. The existing execution queue validates user ownership, published subscription, activation, plan slots, concurrency and credit availability. A request UUID deduplicates retries. A project reserves the conversation until the coordinator finishes or the customer stops it.
-- New messages without a selected specialist are matched server-side against published setup instructions and public capabilities, limited to agents the customer is authorized to use. An explicit specialist suggestion can still start that agent's conversation. The existing project worker checks access, runs each selected role once and combines the findings. Review contributions, matched quotations and warnings before saving a report.
-- One assistant can receive up to three indexed documents and one explicitly selected integration read. The worker uses bounded excerpts, checks ownership again and passes authorised context to the native gateway. The account holder can inspect the read result in the thread. Teams share authorised Brain context. Direct file attachments and integration reads are limited to individual requests.
-- Text streams through the gateway and worker to authenticated NDJSON snapshots. Reopening an active thread reconnects. Conversation history polling provides a fallback. Stop cancels queued and running tasks. An interrupted stream may end before final provider metering arrives. No token counts are estimated for those missing usage events.
-- Saving a memory requires a customer action. Users can review, edit and remove agent memories or open shared profile and document settings. Deleting a conversation clears its messages, partial replies, integration output and chat drafts. Billing, independent project results, email logs, saved memories and uploaded Brain documents have separate lifecycles.
-- Draft email from a completed reply. Review the exact recipient, subject and body. Approval is single use and expires after 30 minutes. The trial restricts recipients to the account email. Scheduled briefings support one-time, daily and weekly runs. Email delivery requires explicit opt-in. Check Automation for run and email status. A sent status means acceptance. A delivery event requires the existing Resend webhook.
-- Markdown disables raw HTML and remote images. Voice input depends on browser speech recognition and microphone permission. Use the text composer when unavailable.
+## Operating limits
+
+- The Super Admin plan endpoint `POST /api/admin/studio/plan` accepts a native intelligence tier, storage, file count, per-message attachments, integration reads, chat email, automation and collaboration options. Existing terms retain their snapshots. Standard plans default to their corresponding model tier. Free plan switches carry usage and the original end date. Credits carry over and only an increase beyond the highest grant in the term adds credits.
+- Matching is lexical. It uses approved setup data and does not install missing specialists or execute uploaded code. General chat uses an eligible specialist. Multi-part requests may consume several tasks. Explicit attachments or integration reads stay with one specialist. Declarative workflows can return deterministic results. Open-ended generation requires a configured model. Website planning and outreach drafts do not publish websites or send mail independently.
+- Memory uses simple English first-person patterns, only fills empty fields when memory and sharing are enabled, and skips some sensitive patterns. It is not a secret scanner. Avoid sharing credentials. Correct or clear fields in My Business. The guided introduction is optional. Edited messages and regenerated replies are new turns, so earlier responses remain available. Speech requires browser support and microphone permission.
+- Files use the existing private index for TXT, Markdown, CSV, JSON, PDF, DOCX and XLSX. There is a 5 MiB per-file ceiling, a maximum of 100 files and up to three direct attachments, subject to plan settings. Scanned PDFs require OCR before upload.
 
 ## Release checks
 
-Apply the normal server migration, which includes `server/src/db/chat.sql`. Run the API, worker and enabled scheduler with the existing database, model credentials, integration encryption and email configuration. This feature adds no environment variables.
-
-Run from the repository root with project dependencies installed.
+No new production environment variables. Configure the existing database, three enabled native model assignments and server credentials, published setup folders, plan allocations, worker and scheduler. Verify Paystack and signed callbacks for paid terms. Configure the existing integration encryption, OAuth clients and email provider for the tools you offer. Production provider billing, delivery and OAuth connections require separate live checks.
 
 ```powershell
 npm.cmd --prefix client run build
+npm.cmd --prefix server test
 node server/test/native-chat.js
 node server/test/chat-stream.js
-node server/test/run-integration.js
+$env:CHAT_BROWSER='1'
 $env:BRAIN_BROWSER='1'
 $env:NAV_TEST='1'
 node server/test/brain.js
 ```
 
-The local tests isolate account data in a disposable database and substitute provider responses and outbound email. Browser coverage requires Edge or a Playwright Chromium channel selected with BRAIN_BROWSER_CHANNEL. Check all three live model tool probes and separately verify an authorised test email and delivery event before certifying production.
+The isolated PostgreSQL tests substitute inference, payments, OAuth services and outbound email. `server/test/workspace-journey.js` runs inside the platform suite and checks the registered buyer, model routing, session revocation and re-login, database isolation, automatic collaboration, memory, usage, expiry and reactivation. Browser tests use Playwright and local Edge.
+
+## Verification record
+
+| Check | Local result |
+| --- | --- |
+| Production client build | Passed with 1,909 modules. |
+| Server test command | 165 integration checks passed with zero failures. The document, Brain and platform suites also passed, including the paid buyer journey and migration replay. |
+| Native chat and stream tests | Passed for evidence checks, denied and missing tools, failure metering, interrupted and cancelled streams, Unicode fragments, branding and private data. |
+| Browser checks | Chat passed at 390, 820 and 1,380 pixels. Checks included history reload, a test clipboard, editing and cancelling, regeneration with the original retained, file upload, draft review and cancellation. Admin setup, plan controls, staff restrictions and scheduled video passed. |
+| Navigation | All 49 admin and 25 member sidebar destinations passed on desktop, tablet and mobile. |
+
+Real microphone recognition, live model quality and costs, external OAuth grants, payment settlement and email delivery were outside these checks. Run the payment provider's test mode and model health checks on staging before accepting customer traffic.

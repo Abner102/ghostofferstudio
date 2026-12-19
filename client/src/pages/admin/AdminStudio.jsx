@@ -45,6 +45,10 @@ const options = {
   discount: 0,
   until: '',
   storage: 50,
+  file_limit: 100,
+  attachments: 3,
+  integration_reads: true,
+  chat_email: true,
   grace: 7,
   support: 'Standard',
   features: '',
@@ -77,6 +81,10 @@ const labels = {
   discount: 'Discount %',
   until: 'Discount end date',
   storage: 'Storage (MiB)',
+  file_limit: 'Files in Business Brain (0–100)',
+  attachments: 'Attachments per message (0–3)',
+  integration_reads: 'Allow connected account reads',
+  chat_email: 'Allow reviewed email from chat',
   grace: 'Downgrade grace days',
   trial: 'First-time trial days (no free credits)',
   priority: 'Priority processing',
@@ -132,7 +140,7 @@ function Fields({ form, change, keys, choices = {}, locked = [], names = {} }) {
               <input
                 type={typeof v === 'number' ? 'number' : k === 'until' ? 'date' : 'text'}
                 min={0}
-                required={!['until', 'categories'].includes(k)}
+                required={!['until', 'categories', 'features'].includes(k)}
                 {...attr}
               />
             )}
@@ -231,6 +239,10 @@ function Plan({ data, initial, act, busy }) {
           ...(form.kind === 'workspace'
             ? [
                 'intelligence',
+                'file_limit',
+                'attachments',
+                'integration_reads',
+                'chat_email',
                 'categories',
                 'concurrent',
                 'collaboration',
@@ -244,7 +256,6 @@ function Plan({ data, initial, act, busy }) {
               ]
             : []),
         ]}
-        locked={['basic', 'pro', 'premium'].includes(form.code) ? ['intelligence'] : []}
         choices={{ intelligence: ['basic', 'pro', 'premium'], currency: ['NGN', 'USD', 'GHS', 'KES', 'ZAR'] }}
       />
       {form.kind === 'workspace' && (

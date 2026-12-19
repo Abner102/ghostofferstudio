@@ -115,20 +115,29 @@ export async function enqueueAgentExecution({ userId, agentId, source, task, cha
     if(chat){
       if(!pass)throw forbidden('A Workspace plan is required for chat.');
       if(chat.documents?.length){
+        if(chat.documents.length > (pass.plan.options?.attachments ?? 3))
+          throw forbidden('This request exceeds the attachment limit on your plan.');
         if(!useBrain)throw forbidden('Enable Business Brain access to attach documents.');
         const docs=await client.query("SELECT id FROM ai_documents WHERE user_id=$1 AND id=ANY($2::uuid[]) AND status='ready'",[userId,chat.documents]);
         if(docs.rowCount!==chat.documents.length)throw forbidden('Choose ready documents from your library.');
       }
     }
-    const answers = await validateAnswers(agentId, userId, client, subscription.plan_assignment);
+    const included = source==='website' && pass?.id && (await client.query(
+      "SELECT 1 FROM studio_selections WHERE pass_id=$1 AND agent_id=$2 AND status='installed'", [pass.id, agentId],
+    )).rowCount;
+    const answers = await validateAnswers(agentId, userId, client, subscription.plan_assignment || included);
     if (conversation_id) {
-      const {rowCount}=await client.query('UPDATE ai_conversations SET updated_at=now() WHERE id=$1 AND user_id=$2 AND agent_id=$3 AND archived_at IS NULL',[conversation_id,userId,agentId]);
+      const {rowCount}=await client.query(`UPDATE ai_conversations SET updated_at=now(),
+        agent_id=CASE WHEN workspace_chat THEN $3 ELSE agent_id END
+        WHERE id=$1 AND user_id=$2 AND archived_at IS NULL
+          AND ((workspace_chat AND $4::boolean) OR (NOT workspace_chat AND agent_id=$3))`,
+        [conversation_id,userId,agentId,!!chat && source==='website']);
       if (!rowCount) throw notFound('Conversation not found.');
-      if(!projectId&&(await client.query("SELECT 1 FROM studio_projects WHERE conversation_id=$1 AND state='running'",[conversation_id])).rowCount) throw badRequest('Wait for your team to finish first.');
-      const pending=await client.query("SELECT id FROM ai_agent_executions WHERE conversation_id=$1 AND status IN ('queued','running')",[conversation_id]);
+      if(!projectId&&(await client.query("SELECT 1 FROM studio_projects WHERE conversation_id=$1 AND user_id=$2 AND state='running'",[conversation_id,userId])).rowCount) throw badRequest('Wait for your team to finish first.');
+      const pending=await client.query("SELECT id FROM ai_agent_executions WHERE conversation_id=$1 AND user_id=$2 AND status IN ('queued','running')",[conversation_id,userId]);
       if (pending.rowCount) throw badRequest('Wait for the current reply or cancel it first.');
-    } else {
-      conversation_id=(await client.query('INSERT INTO ai_conversations(user_id,agent_id,title) VALUES($1,$2,$3) RETURNING id',[userId,agentId,cleanTask.slice(0,100)])).rows[0].id;
+    } else if (!projectId) {
+      conversation_id=(await client.query('INSERT INTO ai_conversations(user_id,agent_id,title,workspace_chat) VALUES($1,$2,$3,$4) RETURNING id',[userId,agentId,cleanTask.slice(0,100),!!chat && source==='website'])).rows[0].id;
     }
     const {rows}=await client.query(`INSERT INTO ai_agent_executions
       (user_id,agent_id,subscription_id,source,request_data,conversation_id,idempotency_key,version_id,pass_id,connection_id)

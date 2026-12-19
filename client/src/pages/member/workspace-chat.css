@@ -18,8 +18,8 @@
 .gc-full {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 104px);
-  min-height: 540px;
+  height: calc(100dvh - 32px);
+  min-height: 340px;
   border-radius: 16px;
   box-shadow: 0 8px 30px #0004;
 }
@@ -291,7 +291,7 @@
   margin: 16px auto;
   color: #f3d87b !important;
 }
-.gc-welcome span {
+.gc-welcome > span {
   display: grid;
   place-items: center;
   width: 58px;
@@ -313,11 +313,11 @@
   font-weight: 700;
   letter-spacing: 0.14em;
 }
-.gc-welcome .gc-row {
+.gc-welcome > .gc-row {
   justify-content: center;
   margin-top: 16px;
 }
-.gc-welcome button {
+.gc-welcome > button, .gc-welcome > .gc-row button {
   padding: 12px;
   border: 1px solid var(--line);
   background: #171717;
@@ -495,6 +495,33 @@
   box-shadow: 0 4px 15px #0004;
   max-height: 48%;
   overflow: auto;
+  margin: 8px auto;
+  text-align: left;
+}
+.gc-welcome .gc-compose {
+  max-width: 100%;
+  max-height: none;
+  margin-top: 18px;
+}
+.gc-welcome .gc-capabilities {
+  max-width: 560px;
+  margin: 14px auto 4px;
+  font-size: .86rem;
+  line-height: 1.65;
+}
+.gc-history nav button {
+  display: block;
+}
+.gc-user button {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 6px;
+  padding: 3px;
+}
+@media (max-width: 1023px) {
+  .gc-full {
+    height: calc(100dvh - 94px);
+  }
 }
 .gc-compose textarea {
   display: block;
@@ -617,7 +644,7 @@
   .gc-scroll {
     padding: 10px 4%;
   }
-  .gc-welcome .gc-row {
+  .gc-welcome > .gc-row {
     margin-top: 4px;
     gap: 5px;
   }
@@ -638,8 +665,7 @@
 }
 @media (max-width: 720px) {
   .gc-full {
-    height: calc(100dvh - 126px);
-    min-height: 500px;
+    height: calc(100dvh - 94px);
   }
   .gc-full .gc-grid {
     flex-direction: column;

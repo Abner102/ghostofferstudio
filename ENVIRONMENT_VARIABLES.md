@@ -1,5 +1,9 @@
 # ENVIRONMENT_VARIABLES.md - Complete Environment Variables Documentation
 
+## Workspace browser tests
+
+`CHAT_BROWSER` is an optional test-only flag for the Playwright chat checks in `server/test/brain.js`. It requires a built client and a local browser. The Workspace migration adds no production environment variables.
+
 ## Workspace release configuration
 
 Set both server credentials in Render. Keep them out of source control, client settings, logs and dashboard forms. See the native route settings below.

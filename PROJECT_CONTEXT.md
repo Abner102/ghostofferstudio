@@ -1,5 +1,7 @@
 # PROJECT_CONTEXT.md - Ghost Offers Studio Technical and Business Description
 
+The main customer product is a subscription-based private AI chat. Published agent templates supply the specialists behind each customer's Workspace. See [Workspace architecture](WORKSPACE-CHAT.md) for current entry points, plan enforcement and data ownership.
+
 ## BUSINESS PURPOSE
 
 Ghost Offers Studio is an AI-powered platform designed to help businesses leverage artificial intelligence through:

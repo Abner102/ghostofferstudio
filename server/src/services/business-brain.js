@@ -36,7 +36,8 @@ export async function queueDocument(userId, { name, data },transaction=withTrans
     );
     const plan=await passFor(userId,'workspace',client)||await passFor(userId,'mcp',client);
     const mb=plan?.plan.options?.storage??50;
-    if(stats.n>=100||stats.used+body.length>mb*1048576)throw badRequest('Business Brain storage limit reached.');
+    if(stats.n >= (plan?.plan.options?.file_limit ?? 100) || stats.used+body.length>mb*1048576)
+      throw badRequest('Business Brain file or storage limit reached.');
     return (
       await client.query('INSERT INTO ai_documents(user_id,name,body) VALUES($1,$2,$3) RETURNING id,name,status', [
         userId,
@@ -141,7 +142,7 @@ export async function conversation(userId, id, agentId = null) {
 export async function turns(userId, id, offset = 0, limit = 20, exclude = null) {
   return (
     await query(
-      `SELECT id,source,created_at,request_data->>'task' AS message,result_data->>'text' AS reply,status,error_message
+      `SELECT id,source,created_at,coalesce(request_data->'chat'->>'objective',request_data->>'task') AS message,result_data->>'text' AS reply,status,error_message
     FROM ai_agent_executions WHERE user_id=$1 AND conversation_id=$2 AND ($5::uuid IS NULL OR id<>$5)
     ORDER BY created_at DESC,id LIMIT $3 OFFSET $4`,
       [userId, id, limit, offset, exclude],
@@ -166,20 +167,7 @@ export async function applyRetention() {
     );
     for (const { user_id, agent_id } of rows) {
       const ids = [user_id, agent_id];
-      await client.query(
-        `DELETE FROM studio_chat_mail WHERE user_id=$1 AND execution_id IN
-          (SELECT id FROM ai_agent_executions WHERE user_id=$1 AND agent_id=$2 AND status NOT IN ('running','queued'))`,ids);
-      await client.query(
-        `UPDATE ai_agent_executions SET conversation_id=NULL,request_data='{}',result_data=NULL,partial_reply=NULL,chat_read_result=NULL
-        WHERE user_id=$1 AND agent_id=$2 AND conversation_id IS NOT NULL AND status NOT IN ('running','queued')`,
-        ids,
-      );
-      await client.query(
-        `DELETE FROM ai_conversations c WHERE user_id=$1 AND agent_id=$2
-        AND NOT EXISTS(SELECT 1 FROM ai_agent_executions WHERE conversation_id=c.id)`,
-        ids,
-      );
-      await client.query('DELETE FROM ai_memories WHERE user_id=$1 AND agent_id=$2', ids);
+      // Expiry revokes execution rights. Only the customer deletes history and knowledge.
       await client.query(
         `DELETE FROM ai_agent_model_credentials WHERE user_id=$1 AND subscription_id IN
         (SELECT id FROM ai_agent_subscriptions WHERE user_id=$1 AND agent_id=$2)`,

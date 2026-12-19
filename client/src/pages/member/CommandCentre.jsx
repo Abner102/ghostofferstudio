@@ -373,19 +373,19 @@ function History({ data, view }) {
               </p>
             </div>
             <Badge value={r.status} />
-            <button
+            {chats ? <Link className={button} to={root + 'workspace?thread=' + r.conversation_id}>Continue</Link> : <button
               className={button}
               onClick={async () => {
                 try {
-                  show(chats ? r : await api('/member/agent-executions/' + r.id).then((x) => x.item));
+                  show(await api('/member/agent-executions/' + r.id).then((x) => x.item));
                   window.scrollTo(0, 0);
                 } catch (e) {
                   toast(e.message, 'error');
                 }
               }}
             >
-              {chats ? 'Continue' : 'View result'}
-            </button>
+              View result
+            </button>}
           </article>
         ))
       )}

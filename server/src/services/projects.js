@@ -13,8 +13,8 @@ const words = (text) =>
       (w) => !['the', 'and', 'your', 'our', 'that', 'with', 'agent', 'for'].includes(w),
     ),
   );
-export async function startProject(user, { objective, lead, specialists, conversation_id, request_key }) {
-  return withTransaction(async (c) => {
+export async function startProject(user, { objective, lead, specialists, conversation_id, request_key }, transaction = withTransaction) {
+  return transaction(async (c) => {
     await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [user]);
     const pass = await passFor(user, 'workspace', c, true);
     if (!pass) throw forbidden('A Workspace subscription is required.');
@@ -71,15 +71,16 @@ export async function startProject(user, { objective, lead, specialists, convers
     if (request_key) {
       if (conversation_id) {
         const available = await c.query(
-          `SELECT id FROM ai_conversations WHERE user_id=$1 AND id=$2 AND agent_id=$3 AND archived_at IS NULL
-           AND NOT EXISTS(SELECT FROM ai_agent_executions WHERE conversation_id=$2 AND status IN ('running','queued'))
-           AND NOT EXISTS(SELECT FROM studio_projects WHERE conversation_id=$2 AND state='running') FOR UPDATE`,
+          `UPDATE ai_conversations SET agent_id=$3,updated_at=now() WHERE user_id=$1 AND id=$2
+           AND (workspace_chat OR agent_id=$3) AND archived_at IS NULL
+           AND NOT EXISTS(SELECT FROM ai_agent_executions WHERE user_id=$1 AND conversation_id=$2 AND status IN ('running','queued'))
+           AND NOT EXISTS(SELECT FROM studio_projects WHERE user_id=$1 AND conversation_id=$2 AND state='running')`,
           [user, conversation_id, lead],
         );
         if (!available.rowCount) throw badRequest('Choose an idle conversation for this coordinator.');
       } else
         conversation_id = (
-          await c.query('INSERT INTO ai_conversations(user_id,agent_id,title) VALUES($1,$2,$3) RETURNING id', [
+          await c.query('INSERT INTO ai_conversations(user_id,agent_id,title,workspace_chat) VALUES($1,$2,$3,true) RETURNING id', [
             user,
             lead,
             objective.slice(0, 100),
@@ -149,14 +150,17 @@ export async function advanceProject(enqueue) {
           instruction +
           ' For document evidence include the document name and a short exact quote in double quotes. Write numerical metrics as one label and value per line separated by an equals sign. Draft only. Do not perform external actions.\nObjective: ' +
           p.objective;
-        const context = JSON.stringify(
-          p.results.map((r, i) => ({
+        const summary = p.conversation_id ? (await c.query(
+          'SELECT summary FROM ai_conversations WHERE user_id=$1 AND id=$2', [p.user_id, p.conversation_id],
+        )).rows[0]?.summary : undefined;
+        const context = JSON.stringify({ summary,
+          findings: p.results.map((r, i) => ({
             author: p.plan[i].name,
             untrustedFindings: r.text.slice(0, 2400),
             matchedQuotes: r.sources,
             warnings: r.warnings,
           })),
-        );
+        });
         const job = await enqueue(
           {
             userId: p.user_id,

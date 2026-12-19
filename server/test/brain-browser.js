@@ -15,8 +15,8 @@ export async function checkBrowser(base, admin, member, email, staff) {
       ? [[staff, '/operations', 390]]
       : [
           [admin, '/admin/ghost-ai?view=brain', 1280],
-          [member, '/dashboard', 820],
-          [member, '/dashboard/agents', 390],
+          [member, '/dashboard/live', 820],
+          [member, '/dashboard/ai/brain', 390],
         ]) {
       const page = await browser.newPage({ viewport: { width, height: 900 }, serviceWorkers: 'block' });
       const errors = [];
@@ -73,7 +73,10 @@ export async function checkBrowser(base, admin, member, email, staff) {
           await page.getByText('We can help.', { exact: true }).waitFor();
           assert.equal(await page.getByText(/admin permissions|refund|agent repository/i).count(), 0);
         } else if (token === admin) {
-          await page.getByText('Import agent folders').waitFor();
+          await page.getByText('Advanced setup review, batch import, versions, and agent operations').click();
+          const versions = page.getByLabel('Agent version history');
+          const sales = await versions.locator('option').filter({ hasText: /^Sales / }).first().getAttribute('value');
+          await versions.selectOption(sales);
           await page.getByText('sales', { exact: false }).first().waitFor({ state: 'attached' });
           await page.getByText('instructions.md', { exact: true }).click();
           const editor = page.locator('label').filter({ hasText: 'instructions.md' }).locator('textarea');
@@ -109,7 +112,7 @@ export async function checkBrowser(base, admin, member, email, staff) {
           await page.getByLabel('End date and time').fill(wall(22));
           await page.getByRole('button', { name: 'Save schedule' }).click();
           await page.getByRole('heading', { name: 'Countdown test' }).waitFor();
-        } else if (path === '/dashboard') {
+        } else if (path === '/dashboard/live') {
           const live = page.locator('section[aria-label="YouTube Live"]');
           await live.getByText('Upcoming YouTube Live').waitFor();
           await live.getByText('Seconds').waitFor();
@@ -153,10 +156,11 @@ export async function checkBrowser(base, admin, member, email, staff) {
           );
           await live.waitFor({ state: 'detached', timeout: 15000 });
           assert.equal(await page.evaluate(() => window.samplePlayer), null);
-          await page.getByText('AI Business Command Centre').first().waitFor();
+          await page.goto(base + '/dashboard');
+          await page.waitForURL(base + '/dashboard/ai/workspace');
+          await page.getByText('What can I help you with?', {exact:true}).waitFor();
         } else {
-          await page.getByText('Business Brain & conversations').click();
-          await page.getByRole('heading', { name: 'My Business Brain', exact: true }).waitFor();
+          await page.getByRole('heading', { name: 'Business information', exact: true }).waitFor();
           await page.getByRole('button', { name: 'Conversations', exact: true }).click();
           const select = page.locator('select').filter({ has: page.locator('option', { hasText: 'brief oranges' }) });
           await select.selectOption({ label: 'brief oranges' });
@@ -165,10 +169,10 @@ export async function checkBrowser(base, admin, member, email, staff) {
             .first()
             .waitFor();
           for (const [section, marker] of [
-            ['plans', 'Your services'],
+            ['plans', 'Plans & tokens'],
             ['plugins', 'Gmail'],
-            ['workspace', 'My conversations'],
-            ['agents', 'View brain'],
+            ['workspace', 'What can I help you with?'],
+            ['agents', 'Your activated AI employees'],
             ['activity', 'View result'],
             ['conversations', 'Continue'],
             ['connections', 'Connection history'],

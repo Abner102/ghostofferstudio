@@ -7,7 +7,7 @@ import { useToast } from './ui';
 
 // Pages where the invitation may appear: the landing page and the member area (never on sign-in,
 // payment or admin screens, where it would get in the way).
-const ALLOWED = (path) => path === '/' || path.startsWith('/dashboard');
+const ALLOWED = (path) => path === '/' || (path.startsWith('/dashboard') && path !== '/dashboard/ai/workspace');
 
 /**
  * A friendly invitation to turn on notifications. It never opens the browser's permission dialog by
@@ -35,7 +35,7 @@ export default function PushPrompt() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
 
-  if (!open) return null;
+  if (!open || !ALLOWED(pathname)) return null;
 
   const later = () => { rememberInvite(); setOpen(false); };
   const enable = async () => {

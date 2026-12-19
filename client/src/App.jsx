@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { homePathFor, useAuth } from './lib/auth';
+import { coursePathFor, homePathFor, useAuth } from './lib/auth';
 import { PageLoader } from './components/ui';
 import Landing from './pages/Landing';
 import { SplashGate } from './lib/splash';
@@ -97,7 +97,9 @@ function RequireMember({ children, allowDuringOnboarding = false }) {
   if (user.role === 'super_admin') return children;
   if(user.role==='main_admin')return <Navigate to='/operations' replace/>;
   if(location.pathname==='/dashboard/agents'||location.pathname.startsWith('/dashboard/ai/'))return children;
-  if (!allowDuringOnboarding && user.onboardingStep !== 'complete') return <Navigate to={homePathFor(user)} replace />;
+  if (!allowDuringOnboarding && user.onboardingStep !== 'complete' &&
+      !['/dashboard','/dashboard/profile','/dashboard/notifications'].includes(location.pathname))
+    return <Navigate to={coursePathFor(user)} replace />;
   return children;
 }
 
@@ -207,7 +209,7 @@ export default function App() {
           <Route path="campaigns/:id/edit" element={<A.CampaignComposer key="edit" />} />
           <Route path="feature-cards" element={<AdminFeatureCards />} />
           <Route path="ghost-ai" element={<AdminGhostAi />} />
-          <Route path="ghost-ai/folders" element={<Navigate to="/admin/ghost-ai" replace />} />
+          <Route path="ghost-ai/folders" element={<Navigate to="/admin/ghost-ai?view=folders" replace />} />
           <Route path="content-videos" element={<A.ContentVideos />} />
           <Route path="content-videos/new" element={<A.VideoEditor key="new" />} />
           <Route path="content-videos/series" element={<A.ContentSeries />} />

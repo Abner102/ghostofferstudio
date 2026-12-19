@@ -17,7 +17,7 @@ const heading = {
   rename: 'Rename conversation',
   delete: 'Delete conversation',
 };
-export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPlugin, task, mutate }) {
+export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPlugin, task, mutate, limit = 3 }) {
   const dialog = useRef(null);
   const { kind, turn } = panel;
   const [error, fail] = useState(''),
@@ -30,7 +30,7 @@ export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPl
   const [connection, choose] = useState(''),
     [page, setPage] = useState(0);
   const toast = useToast();
-  const id = agent.id;
+  const id = agent?.id;
   const resource = {
     memory: 'get_agent_memory',
     documents: 'list_business_documents',
@@ -155,7 +155,7 @@ export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPl
         {kind === 'memory' && (
           <>
             <p>
-              Choose what {agent.name} should remember. Only the information you approve here becomes a saved memory.
+              Save a note for {agent.name}. Review shared business facts in My Business.
             </p>
             <label>
               Memory name
@@ -205,8 +205,7 @@ export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPl
         {kind === 'documents' && (
           <>
             <p>
-              Upload to your private Business Brain, then attach up to three indexed documents. Attachments share
-              excerpts with the selected agent.
+              Upload to your private Business Brain, then attach up to {limit} indexed files. Your assistant receives excerpts.
             </p>
             <label>
               Upload a file
@@ -214,7 +213,7 @@ export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPl
                 type="file"
                 className="input"
                 accept=".pdf,.docx,.xlsx,.md,.csv,.txt,.json"
-                disabled={working || checked.length >= 3}
+                disabled={working || checked.length >= limit}
                 onChange={(e) => {
                   const f = e.target.files[0];
                   e.target.value = '';
@@ -236,7 +235,7 @@ export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPl
                   <input
                     type="checkbox"
                     checked={marked}
-                    disabled={!marked && (d.status !== 'ready' || checked.length >= 3)}
+                    disabled={!marked && (d.status !== 'ready' || checked.length >= limit)}
                     onChange={() => select(marked ? checked.filter((x) => x.id !== d.id) : [...checked, d])}
                   />
                   <FileText size={15} />
@@ -315,7 +314,7 @@ export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPl
                 required
                 maxLength={160}
                 className="input"
-                defaultValue={previous?.subject || turn.message.replace(/\s+/g, ' ').slice(0, 100)}
+                defaultValue={previous?.subject || (turn.message || 'Workspace reply').replace(/\s+/g, ' ').slice(0, 100)}
                 readOnly={!!draft}
               />
             </label>

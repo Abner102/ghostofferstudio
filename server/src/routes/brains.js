@@ -111,20 +111,21 @@ memberBrain.put(
       'marketing',
       'customers',
       'operations',
+      'decisions',
       'faq',
       'instructions',
     ];
-    const profile = z.object(Object.fromEntries(fields.map((k) => [k, z.string().max(2000).optional()]))).strict();
+    const profile = z.object(Object.fromEntries(fields.map((k) => [k, z.string().max(2000).optional()])))
+      .extend({ agent_context: z.record(z.string().max(12000)).optional() }).strict();
     const data = parse(
       z.object({ profile, memory_enabled: z.boolean(), allow_support: z.boolean().default(false) }),
       req.body,
     );
     await query(
       `INSERT INTO ai_brains(user_id,profile,memory_enabled,allow_support) VALUES($1,$2,$3,$4)
-    ON CONFLICT(user_id) DO UPDATE SET profile=excluded.profile||jsonb_build_object(
-      'agent_context',coalesce(ai_brains.profile->'agent_context','{}'::jsonb)),
+    ON CONFLICT(user_id) DO UPDATE SET profile=(ai_brains.profile - $5::text[]) || excluded.profile,
       memory_enabled=excluded.memory_enabled,allow_support=excluded.allow_support,updated_at=now()`,
-      [req.user.id, data.profile, data.memory_enabled, data.allow_support],
+      [req.user.id, data.profile, data.memory_enabled, data.allow_support, fields],
     );
     await audit(req, 'brain.updated', 'account', req.user.id, {
       memory: data.memory_enabled,

@@ -109,7 +109,10 @@ export async function provision(client, user, pass, selection) {
   await client.query(
     `INSERT INTO ai_agent_subscriptions(user_id,agent_id,status,execution_status,billing_period,provider,price_minor,currency,plan_assignment,current_period_start,blueprint_version)
     SELECT $1,a.id,'active','active','one_time','admin',0,a.currency,true,now(),a.live_version
-    FROM ai_agents a WHERE a.id=ANY($2::uuid[]) ON CONFLICT(user_id,agent_id) DO NOTHING`,
+    FROM ai_agents a WHERE a.id=ANY($2::uuid[]) ON CONFLICT(user_id,agent_id) DO UPDATE SET
+      execution_status=CASE WHEN ai_agent_subscriptions.execution_status IN ('needs_setup','configured')
+        THEN 'active' ELSE ai_agent_subscriptions.execution_status END,
+      blueprint_version=coalesce(ai_agent_subscriptions.blueprint_version,excluded.blueprint_version)`,
     [user, selection],
   );
 }
@@ -202,16 +205,23 @@ export async function checkout(user, code, oauth, { period = 'monthly', selected
          ORDER BY starts DESC LIMIT 1 FOR UPDATE`, [user.id]);
       if (existing?.plan?.code === code && existing.access_source === 'promotional')
         return { freeAccess: true, active: true, passId: existing.id };
+      const promo = existing?.access_source === 'promotional' ? existing : null;
+      // Credits carry over. Grant only the increase over the highest allocation
+      // already issued this free term, without debiting paid top-ups on downgrade.
+      const granted = promo?.plan.promo_granted ?? promo?.plan.tokens ?? 0;
       if (existing) await c.query('UPDATE studio_passes SET stopped_at=now() WHERE id=$1', [existing.id]);
       const freePlan = { ...plan, period, selected: provisionedSelection, days: period === 'annual' ? 365 : plan.days,
-        price: 0, promotional: true, original_price: amountForPlan(plan, period) };
+        price: 0, promotional: true, promo_granted: Math.max(granted, plan.tokens), original_price: amountForPlan(plan, period) };
       const { rows: [pass] } = await c.query(
-        `INSERT INTO studio_passes(user_id,kind,plan,ends,access_source)
-         VALUES($1,'workspace',$2,now()+interval '1 day'*$3::int,'promotional') RETURNING *`,
-        [user.id, freePlan, freePlan.days]);
+        `INSERT INTO studio_passes(user_id,kind,plan,ends,access_source,
+           requests,executions,collaborations,remote_executions,recent,window_start)
+         VALUES($1,'workspace',$2,coalesce($4::timestamptz,now()+interval '1 day'*$3::int),'promotional',
+           $5,$6,$7,$8,$9,coalesce($10::timestamptz,now())) RETURNING *`,
+        [user.id, freePlan, freePlan.days, promo?.ends, promo?.requests || 0, promo?.executions || 0,
+          promo?.collaborations || 0, promo?.remote_executions || 0, promo?.recent || 0, promo?.window_start]);
       await provision(c, user.id, pass, provisionedSelection);
       await c.query(`INSERT INTO studio_ledger(entry,user_id,amount,reason) VALUES($1,$2,$3,'promotional workspace allowance') ON CONFLICT DO NOTHING`,
-        ['promo:' + pass.id, user.id, plan.tokens]);
+        ['promo:' + pass.id, user.id, freePlan.promo_granted - granted]);
       return { freeAccess: true, active: true, passId: pass.id };
     });
     if (activation.passId && activation.freeAccess) {

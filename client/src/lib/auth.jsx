@@ -49,8 +49,16 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     refresh();
     const onLogout = () => { unlinkPushUser(); setUser(null); };
+    // A login or logout in another tab invalidates every mounted account view.
+    const onStorage = event => {
+      if (event.key === 'gop_token' || event.key === null) window.location.reload();
+    };
     window.addEventListener('gop:logout', onLogout);
-    return () => window.removeEventListener('gop:logout', onLogout);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('gop:logout', onLogout);
+      window.removeEventListener('storage', onStorage);
+    };
   }, [refresh]);
 
   // A device that already allows notifications is linked to whoever is signed in (see lib/push.js).
@@ -96,11 +104,16 @@ export function AuthProvider({ children }) {
 
 export const useAuth = () => useContext(AuthContext);
 
-/** Where a user belongs right now, based on role and onboarding progress. */
+/** Optional course onboarding never blocks a customer's AI Workspace. */
 export function homePathFor(user) {
   if (!user) return '/login';
   if (user.role === 'super_admin') return '/admin';
   if(user.role==='main_admin')return '/operations';
+  return '/dashboard/ai/workspace';
+}
+
+export function coursePathFor(user) {
+  if (user?.role !== 'member') return homePathFor(user);
   switch (user.onboardingStep) {
     case 'intro': return '/welcome';
     case 'membership': return '/membership';
