@@ -32,6 +32,8 @@ import {
   LogOut,
   Mail,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   MessageCircle,
   MessageCircleQuestion,
   Plug,
@@ -134,6 +136,7 @@ export default function AdminLayout() {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const [navQuery, setNavQuery] = useState('');
+  const [collapsed, setCollapsed] = useState(false);
   const location = useLocation();
   useEffect(() => setOpen(false), [location.pathname, location.search]);
   const q = navQuery.trim().toLowerCase();
@@ -144,27 +147,29 @@ export default function AdminLayout() {
 
   const nav = (
     <nav className="flex h-full flex-col" aria-label="Admin">
-      <div className="px-5 py-5">
-        <Logo dark />
+      <div className={`flex items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-5'} py-5`}>
+        <div className={collapsed ? 'lg:hidden' : ''}><Logo dark /></div>
+        {collapsed && <a href="/admin" className="hidden lg:block" aria-label="Admin home"><img src="/favicon.svg" alt="" className="h-9 w-9" /></a>}
+        <button type="button" className="hidden rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white lg:block" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>{collapsed ? <PanelLeftOpen size={18}/> : <PanelLeftClose size={18}/>}</button>
       </div>
-      <p className="mx-5 mb-3 rounded-lg bg-gold-400/10 px-3 py-1.5 text-xs font-bold uppercase tracking-widest text-gold-300">
+      <p className={`mx-4 mb-3 rounded-lg bg-white/5 px-3 py-2 text-xs font-bold uppercase tracking-widest text-gold-300 ${collapsed ? 'text-center lg:mx-2' : ''}`} title={collapsed ? 'Super Admin' : undefined}>
         Super Admin
       </p>
-      <label className="mx-4 mb-4 flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-slate-300 focus-within:border-emerald-400">
+      <label className={`mx-4 mb-4 flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-slate-300 focus-within:border-emerald-400 ${collapsed ? 'lg:mx-2 lg:justify-center lg:px-2' : ''}`}>
         <Search className="h-4 w-4 shrink-0" />
         <input
           type="search"
-          className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-slate-500"
+          className={`min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-slate-500 ${collapsed ? 'lg:hidden' : ''}`}
           placeholder="Find an admin page"
           aria-label="Find an admin page"
           value={navQuery}
           onChange={(e) => setNavQuery(e.target.value)}
         />
       </label>
-      <div className="flex-1 space-y-5 overflow-y-auto px-3 pb-4">
+      <div className={`min-h-0 flex-1 space-y-5 overflow-y-auto pb-4 ${collapsed ? 'px-2' : 'px-3'}`}>
         {visibleGroups.length ? visibleGroups.map(([group, links]) => (
           <div key={group}>
-            <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{group}</p>
+            <p className={`mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 ${collapsed ? 'lg:hidden' : ''}`}>{group}</p>
             <ul className="space-y-0.5">
               {links.map(([to, label, Icon, end]) => (
                 <li key={to}>
@@ -172,10 +177,12 @@ export default function AdminLayout() {
                     to={to}
                     end={end}
                     className={({ isActive }) =>
-                      `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${isActive && (!to.includes('?') || to === location.pathname + location.search) && !(['/admin/team', '/admin/studio', '/admin/ghost-ai'].includes(to) && location.search) ? 'bg-white text-slate-900' : 'text-slate-300 hover:bg-white/10'}`
+                      `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${collapsed ? 'lg:justify-center lg:px-2' : ''} ${isActive && (!to.includes('?') || to === location.pathname + location.search) && !(['/admin/team', '/admin/studio', '/admin/ghost-ai'].includes(to) && location.search) ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-300 hover:bg-white/10'}`
                     }
+                    title={collapsed ? label : undefined}
+                    aria-label={collapsed ? label : undefined}
                   >
-                    <Icon className="h-4 w-4 shrink-0" /> {label}
+                    <Icon className="h-[18px] w-[18px] shrink-0" /> <span className={collapsed ? 'lg:hidden' : ''}>{label}</span>
                   </NavLink>
                 </li>
               ))}
@@ -204,9 +211,12 @@ export default function AdminLayout() {
     </nav>
   );
 
+  const sideWidth = collapsed ? 'lg:w-[5.25rem]' : 'lg:w-64';
+  const contentOffset = collapsed ? 'lg:pl-[5.25rem]' : 'lg:pl-64';
+
   return (
     <div className="min-h-screen bg-slate-50">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 bg-slate-950 lg:block">{nav}</aside>
+      <aside className={`fixed inset-y-0 left-0 z-30 hidden ${sideWidth} bg-slate-950 transition-[width] duration-200 lg:block`}>{nav}</aside>
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-slate-900/50" onClick={() => setOpen(false)} />
@@ -222,7 +232,7 @@ export default function AdminLayout() {
           </aside>
         </div>
       )}
-      <div className="lg:pl-64">
+      <div className={contentOffset}>
         <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white/90 px-4 pb-3 pt-[max(.75rem,env(safe-area-inset-top))] backdrop-blur lg:hidden">
           <button onClick={() => setOpen(true)} aria-label="Open menu">
             <Menu className="h-6 w-6 text-slate-700" />

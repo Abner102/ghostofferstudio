@@ -10,12 +10,12 @@
   --color-gold-600: #a57a10;
   --color-gold-700: #7f5c0f;
   --color-brand-blue: #1d4ed8;
-  --color-brand-green: #16a34a;
+  --color-brand-green: #047857;
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
-body { @apply bg-white text-slate-800 antialiased; overflow-x: clip; }
+body { @apply bg-slate-50 text-slate-800 antialiased; overflow-x: clip; }
 /* Phones: no grey flash on tap. overflow-x: clip above stops any stray wide element from making the page zoom out. */
 * { -webkit-tap-highlight-color: transparent; }
 
@@ -131,18 +131,21 @@ body { @apply bg-white text-slate-800 antialiased; overflow-x: clip; }
 .rich-text h3 { font-size: 1.15em; font-weight: 700; margin: .6em 0 .4em; }
 .rich-text blockquote { border-left: 3px solid var(--color-gold-400); padding-left: .9em; color: #475569; }
 
-.btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 active:scale-[.97] disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100; }
+.btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100; }
 .btn-green { @apply bg-brand-green text-white hover:bg-green-700 focus-visible:ring-green-600; }
 .btn-blue { @apply bg-brand-blue text-white hover:bg-blue-800 focus-visible:ring-blue-600; }
 .btn-gold { @apply bg-gradient-to-r from-gold-400 to-gold-500 text-slate-900 hover:from-gold-300 hover:to-gold-400 focus-visible:ring-gold-500; }
 .btn-outline { @apply border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus-visible:ring-slate-400; }
 .btn-ghost { @apply text-slate-600 hover:bg-slate-100; }
 .btn-danger { @apply bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-600; }
-.btn-sm { @apply px-3 py-1.5 text-xs; }
+.btn-sm { @apply px-3 py-2 text-xs; }
 
-.card { @apply rounded-2xl border border-slate-200 bg-white shadow-sm; }
-.input { @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-blue-100; }
+.card { @apply rounded-2xl border border-slate-200/90 bg-white shadow-[0_2px_10px_-7px_rgba(15,23,42,.22)]; }
+.input { @apply w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-700/10; }
 .label { @apply mb-1 block text-sm font-medium text-slate-700; }
+
+.page-title { @apply text-3xl font-semibold tracking-tight text-slate-950; }
+.page-description { @apply mt-2 max-w-3xl text-sm leading-6 text-slate-600; }
 
 /* We show our own invitation (PushPrompt). OneSignal's, switched on in its dashboard, would be a second one. */
 #onesignal-slidedown-container { display: none !important; }

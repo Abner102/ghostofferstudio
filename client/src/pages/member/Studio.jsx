@@ -1,7 +1,7 @@
 import Workforce from './Workforce';
 import { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Cpu, PlugZap, Wallet, ArrowUpRight } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, CalendarClock, Cpu, PlugZap, Sparkles, Wallet } from 'lucide-react';
 import { api } from '../../lib/api';
 import { ErrorBox, PageLoader, useToast } from '../../components/ui';
 import WorkspaceChat from './WorkspaceChat';
@@ -23,15 +23,15 @@ export function Summary({ data }) {
   const mcp = active(data, 'mcp'),
     workspace = active(data, 'workspace');
   return (
-    <div className="grid gap-2 sm:grid-cols-3">
+    <div className="grid gap-3 sm:grid-cols-3">
       {[
         [
           Wallet,
-          'Workspace tokens',
-          data.adminWorkspace ? 'Admin access' : num(data.balance),
+          'Workspace access',
+          data.adminWorkspace ? 'Included' : num(data.balance),
           data.assigned
             ? data.assigned.label + ' · ' + (data.assigned.ready ? 'Ready' : 'Setup required')
-            : workspace?.plan.name || 'See plans',
+            : data.adminWorkspace ? 'Published AI specialists' : workspace?.plan.name || 'See plans',
           'plans',
         ],
         [
@@ -46,61 +46,79 @@ export function Summary({ data }) {
         <Link
           key={label}
           to={root + to}
-          className="flex min-w-0 items-start gap-3 rounded-2xl bg-slate-900 p-4 text-white"
+          className="group flex min-w-0 items-start gap-3 rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-[0_2px_10px_-7px_rgba(15,23,42,.22)] transition hover:-translate-y-0.5 hover:border-emerald-200 hover:shadow-md"
         >
-          <Icon size={20} className="shrink-0 text-emerald-300" />
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-800"><Icon size={19} /></span>
           <div className="min-w-0 flex-1 break-words">
-            <div className="text-xs text-slate-300">{label}</div>
-            <div className="my-1 text-lg font-semibold">{value}</div>
-            <div className="text-xs text-blue-200">{detail}</div>
+            <div className="text-xs font-medium text-slate-500">{label}</div>
+            <div className="my-1 text-lg font-semibold tracking-tight text-slate-950">{value}</div>
+            <div className="text-xs text-slate-500">{detail}</div>
           </div>
-          <ArrowUpRight size={16} />
+          <ArrowUpRight size={16} className="text-slate-400 transition group-hover:text-emerald-800" />
         </Link>
       ))}
     </div>
   );
 }
-function Plans({ data, act, busy, verify }) {
+
+function AdminTestPlan({ data, reload }) {
+  const [adminData, setAdminData] = useState(null);
+  const [planCode, setPlanCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const testPass = data.passes.find((p) => p.access_source === 'admin_test' && p.active);
+  useEffect(() => {
+    if (data.adminWorkspace) api('/admin/studio').then(setAdminData).catch((e) => toast(e.message, 'error'));
+  }, [data.adminWorkspace]);
+  const plans = (adminData?.plans || []).filter((p) => p.kind === 'workspace' && !p.archived);
+  const selected = plans.find((p) => p.code === planCode) || plans.find((p) => p.agents?.length) || plans[0];
+  async function run(path, body) {
+    setBusy(true);
+    try {
+      await api('/admin/studio/' + path, { method: 'POST', body });
+      toast(path.endsWith('/stop') ? 'Test plan ended' : 'Test plan started');
+      await reload();
+    } catch (e) { toast(e.message, 'error'); }
+    finally { setBusy(false); }
+  }
+  if (!data.adminWorkspace && !testPass) return null;
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7" aria-labelledby="admin-plan-test-title">
+      <div className="flex items-start gap-4">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-800"><Sparkles size={20} /></span>
+        <div><p className="text-xs font-semibold uppercase tracking-[.14em] text-slate-500">Super Admin</p><h2 id="admin-plan-test-title" className="mt-1 text-xl font-semibold tracking-tight text-slate-950">Test a customer plan</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Try a plan’s agents, model tier, limits, and credits on your account. No payment or revenue is recorded. Model requests may still incur provider costs.</p></div>
+      </div>
+      {testPass ? <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-4">
+        <div><p className="font-semibold text-slate-950">{testPass.plan.name} test is active</p><p className="mt-1 text-sm text-slate-600">Ends {new Date(testPass.ends).toLocaleString()} · {testPass.selected.map((id) => data.listings.find((a) => a.id === id)?.name).filter(Boolean).join(', ') || 'No plan agents selected'}</p></div>
+        <button className="btn btn-outline" disabled={busy} onClick={() => run('test-subscription/stop', { id: testPass.id })}>{busy ? 'Saving…' : 'End test plan'}</button>
+      </div> : <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end">
+        <label className="block w-full max-w-md text-sm font-medium text-slate-700">Plan<select className="input mt-2" value={selected?.code || ''} onChange={(e) => setPlanCode(e.target.value)} disabled={!adminData}>{plans.map((p) => <option key={p.code} value={p.code}>{p.name} · {p.agent_limit} slots{p.enabled ? '' : ' · sales disabled'}</option>)}</select></label>
+        <button className="btn btn-green" disabled={busy || !selected?.agents?.length} onClick={() => run('test-subscription', { code: selected.code })}>{busy ? 'Starting…' : 'Start one-day plan test'}<ArrowRight size={16} /></button>
+        {!selected?.agents?.length && <p className="text-xs text-slate-500">Assign published specialists to a plan in Subscription Management first.</p>}
+      </div>}
+      <p className="mt-3 flex items-center gap-2 text-xs text-slate-500"><CalendarClock size={14} /> Test plans last one day and can be ended early. Customer payment enforcement is unchanged.</p>
+    </section>
+  );
+}
+function Plans({ data, act, busy, verify, reload }) {
   const [annual, cycle] = useState(false);
   const list = (id) => data.listings.find((x) => x.id === id);
 
   return (
     <>
-      <div className="card space-y-3 p-5 text-sm">
-        <h2 className="font-bold">Your services</h2>
-        <p>
-          Agent purchases grant access to individual agents. Workspace includes hosted AI tokens. MCP connects eligible
-          agents to your external assistant and has its own limits. Your ChatGPT account and plan are separate.
-        </p>
-        <p>
-          Renewals are manual. Renew the same package to add another term. Upgrades replace the current term
-          immediately. A downgrade to fewer slots starts at the next renewal, with a grace period for previous agents.
-          Unused Workspace tokens carry over and require active Workspace access.
-        </p>
+      <div className="card space-y-4 p-5 sm:p-6">
+        <div><h2 className="text-lg font-semibold text-slate-950">Your subscriptions</h2><p className="mt-1 text-sm text-slate-600">Plan status, available AI specialists, and renewal dates.</p></div>
         {data.passes.map((p) => (
-          <div className="rounded-xl bg-blue-50 p-3" key={p.id}>
-            <strong>
-              {p.plan.name} · {p.active ? 'Active' : p.grace_until ? 'Grace period' : 'Scheduled'}
-            </strong>
-            {p.access_source === 'admin_test' && <p className="mt-1 font-semibold text-amber-800">Super Admin test subscription · simulated · no payment or revenue recorded</p>}
-            {p.admin_access && <p className="mt-2">Super Admin access works without a Workspace subscription or customer credits. AI model usage is still recorded by the platform.</p>}
-            <p>
-              {money(p.plan.price, p.plan.options?.currency)} · {p.plan.period || 'trial'} ·{' '}
-              {p.cancelled_at ? 'Cancelled at term end' : 'Manual renewal'}
-            </p>
-            {p.grace_until && <p>Previous agents remain available until {date(p.grace_until)}</p>}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5" key={p.id}>
+            <div className="flex flex-wrap items-center justify-between gap-3"><strong className="text-base text-slate-950">{p.plan.name}</strong><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${p.admin_access ? 'bg-slate-200 text-slate-700' : p.active ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>{p.admin_access ? 'Super Admin access' : p.active ? 'Active' : p.grace_until ? 'Grace period' : 'Scheduled'}</span></div>
+            {p.access_source === 'admin_test' && <p className="mt-2 text-sm font-medium text-amber-900">Simulated plan · no payment or revenue recorded</p>}
+            {p.admin_access && <p className="mt-2 text-sm text-slate-600">Admin workspace access is included. Start a simulated plan below to check customer plan limits and entitlements.</p>}
+            {!p.admin_access && <p className="mt-2 text-sm text-slate-600">{money(p.plan.price, p.plan.options?.currency)} · {p.plan.period || 'trial'} · {p.cancelled_at ? 'Cancellation scheduled' : 'Manual renewal'}</p>}
+            {p.grace_until && <p className="mt-2 text-sm text-slate-600">Previous agents remain available until {date(p.grace_until)}</p>}
             {p.kind === 'workspace' && (
-              <div className="my-2 space-y-1">
-                <p>
-                  {p.selected
-                    .map((id) => list(id)?.name)
-                    .filter(Boolean)
-                    .join(', ') || 'No agents selected'}{' '}
-                  · {Math.max(0, p.plan.agent_limit - p.selected.length)} slots remaining
-                </p>
-              </div>
+              p.admin_access ? <p className="mt-3 text-sm font-medium text-slate-700">{data.agents.length} published AI specialists available</p> : <div className="mt-3"><p className="text-sm font-medium text-slate-800">{p.selected.map((id) => list(id)?.name).filter(Boolean).join(', ') || 'No specialists assigned'} <span className="font-normal text-slate-500">· {Math.max(0, p.plan.agent_limit - p.selected.length)} slots open</span></p></div>
             )}
-            {p.active && !p.cancelled_at && !p.admin_access && (
+            {p.active && !p.cancelled_at && !p.admin_access && p.access_source !== 'admin_test' && (
               <button
                 disabled={busy}
                 className={btn}
@@ -109,15 +127,15 @@ function Plans({ data, act, busy, verify }) {
                   act('cancel', { id: p.id })
                 }
               >
-                Cancel at term end
+                Cancel at renewal
               </button>
             )}
-            <p>
-              {date(p.starts)} – {date(p.ends)} · {p.executions} / {num(p.plan.execution_limit)} executions{' '}
+            {!p.admin_access && <p className="mt-3 text-xs text-slate-500">
+              {date(p.starts)} – {date(p.ends)} · {p.executions} of {num(p.plan.execution_limit)} tasks used{' '}
               {p.plan.options?.include_mcp && ' · ' + p.remote_executions + ' MCP executions'}
               {(p.kind === 'mcp' || p.plan.options?.include_mcp) &&
                 ' · ' + p.requests + ' / ' + num(p.plan.request_limit) + ' requests'}
-            </p>
+            </p>}
           </div>
         ))}
         <div className="flex flex-wrap gap-2">
@@ -129,6 +147,7 @@ function Plans({ data, act, busy, verify }) {
           </Link>
         </div>
       </div>
+      {(data.adminWorkspace || data.passes.some((p) => p.access_source === 'admin_test')) && <AdminTestPlan data={data} reload={reload} />}
       <form
         className="card space-y-2 p-4"
         onSubmit={(e) => {
@@ -150,16 +169,16 @@ function Plans({ data, act, busy, verify }) {
           </p>
         ))}
       </form>
-      <div className="flex gap-2">
+      {!data.adminWorkspace && !data.passes.some((p) => p.access_source === 'admin_test') && <div className="flex gap-2">
         <button className={annual ? btn : primary} onClick={() => cycle(false)}>
           Monthly / standard
         </button>
         <button className={annual ? primary : btn} onClick={() => cycle(true)}>
           Annual
         </button>
-      </div>
+      </div>}
       {['workspace', 'mcp', 'topup'].map((kind) => {
-        if (data.adminWorkspace && kind === 'workspace') return null;
+        if ((data.adminWorkspace || data.passes.some((p) => p.access_source === 'admin_test')) && kind === 'workspace') return null;
         const offers = data.plans.filter((p) => p.kind === kind && (!annual || kind === 'topup' || p.annual_total));
         return (
           <section key={kind} className="space-y-3">
@@ -263,8 +282,8 @@ function Plans({ data, act, busy, verify }) {
           </section>
         );
       })}
-      <h2 className="font-bold">Invoices</h2>
-      {!data.invoices.length && <p>No service payments yet.</p>}
+      <details className="card p-5"><summary className="cursor-pointer font-semibold">Payment history</summary>
+      {!data.invoices.length && <p className="mt-3 text-sm text-slate-500">No service payments yet.</p>}
       {data.invoices.map((i) => (
         <div className="card flex flex-wrap items-center justify-between gap-2 p-4 text-sm" key={i.reference}>
           <div className="min-w-0 break-all">
@@ -284,6 +303,7 @@ function Plans({ data, act, busy, verify }) {
           )}
         </div>
       ))}
+      </details>
       <details className="card p-4 text-sm">
         <summary className="cursor-pointer font-semibold">Credit history and agent usage</summary>
         {data.usage.map((x, i) => (
@@ -624,10 +644,11 @@ export default function Studio({ section }) {
       />
     );
   return (
-    <div className="space-y-5 text-sm">
+    <div className="space-y-6 pb-8 text-sm">
+      {section === 'plans' && <header><p className="text-xs font-semibold uppercase tracking-[.16em] text-emerald-800">Account</p><h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Plans &amp; usage</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Your subscription, AI team, and account usage in one place.</p></header>}
       <Summary data={data} />
       {section === 'plugins' && <Plugins {...{ data, act, busy }} />}
-      {section === 'plans' && <Plans {...{ data, busy, act, verify }} />}
+      {section === 'plans' && <Plans {...{ data, busy, act, verify, reload: load }} />}
       <details className="card p-4">
         <summary className="cursor-pointer font-semibold">Share feedback or a cancellation reason</summary>
         <form

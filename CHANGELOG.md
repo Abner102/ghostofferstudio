@@ -1,5 +1,12 @@
 # CHANGELOG.md - Development Milestones and Changes
 
+## Premium interface refresh and Super Admin plan testing
+
+- Refreshed shared buttons, cards, inputs, account headings, and the member and admin dashboard shells for a consistent workspace interface.
+- Added collapsible desktop sidebars and exposed Plans & usage and Connected apps in the member navigation.
+- Simplified the Plans & usage screen and added direct Super Admin controls to start or end a one-day simulated Workspace plan, using existing backend endpoints without payment or revenue records.
+- Corrected the Super Admin account badge so it no longer appears as a Free membership.
+
 ## Agent setup batch imports and Super Admin plan testing
 
 - Added ZIP batch analysis for one Markdown setup per agent, skipping byte-identical duplicate files and reviewing each generated agent before saving.
