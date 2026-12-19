@@ -1,4 +1,4 @@
-# Customer AI Workspace
+git# Customer AI Workspace
 
 After login and required account onboarding, customers land directly in **AI Workspace**. `/dashboard` also resolves to the Workspace chat. The in-chat sidebar opens New Chat, installed agents, recent conversations, My AI Brain, Files and Knowledge, Tasks and Briefings, Subscription and Settings. Clicking an installed agent opens its conversation immediately.
 
