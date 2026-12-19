@@ -127,12 +127,12 @@ export async function invokeStudioModel(
     config.ghostAi.timeoutMs,
     tool,
     async (turn, budget, maxCost) => {
-      if (job) await reserve(job, budget, turn);
+      if (job && job.reserveCredits !== false) await reserve(job, budget, turn);
       let call;
       try {
         call = await claimModel(model, job, maxCost);
       } catch (error) {
-        if (job) await settle(job, 0, turn);
+        if (job && job.reserveCredits !== false) await settle(job, 0, turn);
         throw error;
       }
       const start = Date.now();
@@ -143,7 +143,7 @@ export async function invokeStudioModel(
             [call, usage.success, usage.input, usage.output, usage.cost, Date.now() - start],
           );
         } finally {
-          if (job) await settle(job, usage.input + usage.output, turn);
+          if (job && job.reserveCredits !== false) await settle(job, usage.input + usage.output, turn);
         }
       };
     },
