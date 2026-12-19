@@ -207,7 +207,7 @@ export default function App() {
           <Route path="campaigns/:id/edit" element={<A.CampaignComposer key="edit" />} />
           <Route path="feature-cards" element={<AdminFeatureCards />} />
           <Route path="ghost-ai" element={<AdminGhostAi />} />
-          <Route path="ghost-ai/folders" element={<AdminGhostAi foldersOnly />} />
+          <Route path="ghost-ai/folders" element={<Navigate to="/admin/ghost-ai" replace />} />
           <Route path="content-videos" element={<A.ContentVideos />} />
           <Route path="content-videos/new" element={<A.VideoEditor key="new" />} />
           <Route path="content-videos/series" element={<A.ContentSeries />} />

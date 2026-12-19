@@ -1,5 +1,12 @@
 # CHANGELOG.md - Development Milestones and Changes
 
+## Chat-first Super Admin AI
+
+- Replaced the Super Admin agent-management page with a plain chatbot for general questions, platform guidance, writing, and task planning.
+- Removed agent repository, marketplace, folder, publishing, and pricing links from the visible AI admin navigation; old folder URLs now redirect to chat.
+- Removed orphaned agent upload and questionnaire UI components after confirming they had no other imports.
+- Kept existing agent, subscription, payment, Brain, and MCP data and backend records intact.
+
 ## Subscription-free Super Admin Workspace assistant
 
 - Added a Super Admin-only conversational assistant in AI Workspace for platform help and task planning without a paid plan.

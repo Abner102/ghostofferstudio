@@ -681,7 +681,7 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
                       ))}
                     </div>
                   )}
-                  {routeMessage && <div className="gc-route-message" role="status"><p>{routeMessage}</p>{user?.role === 'super_admin' && <p className="mt-2">Admin setup: <Link to="/admin/ghost-ai?view=brain">publish an agent</Link> · <Link to="/admin/studio">assign it to a plan</Link> · <Link to="/admin/models">check model readiness</Link></p>}</div>}
+                  {routeMessage && <div className="gc-route-message" role="status"><p>{routeMessage}</p>{user?.role === 'super_admin' && <p className="mt-2">For platform help, open <Link to="/admin/ghost-ai">AI Chat</Link>.</p>}</div>}
                   {agent && plan && (
                     <div className="gc-row">
                       <Button icon={Mail} label="Draft an email" caption="Draft an email" onClick={() => prompt('Draft an email about ')} />

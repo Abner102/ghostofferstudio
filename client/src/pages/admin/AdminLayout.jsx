@@ -20,7 +20,6 @@ import {
   Film,
   FolderOpen,
   Bot,
-  FolderTree,
   History,
   ImageIcon,
   Inbox,
@@ -64,9 +63,7 @@ const GROUPS = [
   [
     'AI System',
     [
-      ['/dashboard/ai/workspace', 'AI Workspace', Bot],
-      ['/admin/ghost-ai?view=brain', 'AI Agent Repository', FolderTree],
-      ['/admin/ghost-ai', 'Agent Marketplace', Bot, true],
+      ['/admin/ghost-ai', 'AI Chat', Bot, true],
       ['/admin/models', 'AI Model Management', Cpu],
       ['/admin/brains', 'Business Brain Management', Layers],
       ['/admin/mcp', 'MCP Management', Plug],
@@ -127,7 +124,6 @@ const GROUPS = [
       ['/admin/infrastructure', 'System health', Activity],
       ['/admin/audit', 'Security and permissions', ShieldOff],
       ['/admin/features', 'System settings', Settings2],
-      ['/admin/ghost-ai/folders', 'Agent folders', FolderTree],
     ],
   ],
 ];
@@ -271,10 +267,6 @@ export default function AdminLayout() {
                     '/admin/members': [
                       ['payments', 'Payments'],
                       ['memberships', 'Memberships & VIP'],
-                    ],
-                    '/admin/ghost-ai': [
-                      ['studio?view=market', 'Marketplace settings'],
-                      ['studio?view=addons', 'Add-on pricing'],
                     ],
                     '/admin/campaigns': [
                       ['messages', 'Messages'],

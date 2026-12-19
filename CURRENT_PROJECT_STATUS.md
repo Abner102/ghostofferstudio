@@ -1,5 +1,9 @@
 # CURRENT_PROJECT_STATUS.md - Development Status Report
 
+## Chat-first Super Admin AI
+
+The Super Admin AI page is now a direct chatbot with natural language prompts, Markdown replies, suggested starters, and a new-chat control. Agent editing, folder management, publishing, pricing shortcuts, and advanced version screens have been removed from that visible page. Existing agent, plan, payment, conversation, Brain, and MCP data remain in the database; customer billing and entitlements are unchanged. The chat uses the configured model and is limited to 20 messages per day.
+
 ## Subscription-free Super Admin Workspace assistant
 
 The Super Admin AI Workspace opens a platform assistant when no specialist is selected. It supports conversational questions, platform usage guidance, and task planning without a paid Workspace subscription. The server enforces a limit of 20 messages per day, uses the configured Workspace model, and limits the assistant to guidance; it cannot change platform settings or perform external actions. This admin conversation is held in the browser session.

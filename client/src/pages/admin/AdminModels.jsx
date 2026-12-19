@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Panel, Cards, btn, primary } from './PlatformKit';
+import { Panel, Cards, primary } from './PlatformKit';
 export default function AdminModels() {
   return (
     <Panel
@@ -12,9 +12,6 @@ export default function AdminModels() {
           <div className="flex flex-wrap gap-2">
             <Link to="/admin/studio?view=models" className={primary}>
               Edit models, costs and limits
-            </Link>
-            <Link to="/admin/ghost-ai?view=brain" className={btn}>
-              Provider permissions
             </Link>
           </div>
           <button

@@ -1,5 +1,9 @@
 # Ghost Offers Studio agent operations
 
+## Current Super Admin AI experience
+
+The Super Admin opens `/admin/ghost-ai` for a direct chatbot. Agent folder, edit, and publish controls are no longer shown in that page or its navigation. Existing agent, subscription, payment, Brain, and MCP records remain intact; this change does not migrate or delete customer data. The separate customer billing and entitlement system remains available for current customers.
+
 ## Launch checklist
 
 Use Node 22.13 or newer, install the locked client and server dependencies, and build the client as before. Set VITE_API_URL to the public API origin when hosting the frontend separately. Do not deploy a build pointing at localhost. The current Render start command runs the existing migrations and job worker. Use an always-on API instance for continuous processing.

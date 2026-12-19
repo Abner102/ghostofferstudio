@@ -131,7 +131,7 @@ export function Highlights() {
       <Metrics values={counts(d.counts)} />
       <div className="flex flex-wrap gap-2">
         {[
-          ['ghost-ai?view=brain', 'Import an agent'],
+          ['ghost-ai', 'Open AI Chat'],
           ['models', 'Review models'],
           ['studio', 'Manage plans'],
           ['infrastructure', 'Service readiness'],
@@ -175,9 +175,6 @@ export function Infrastructure() {
             </Link>
             <Link className={btn} to="/admin/models">
               Model tests
-            </Link>
-            <Link className={btn} to="/admin/ghost-ai?view=brain">
-              Worker and indexing operations
             </Link>
           </div>
           <h2 className="font-bold">API activity · past 24 hours</h2>

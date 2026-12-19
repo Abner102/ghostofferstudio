@@ -1,14 +1,12 @@
 import { useState, useEffect } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { ErrorBox, PageLoader, useToast } from '../../components/ui';
 import { AdminTitle } from './adminKit';
 const primary = 'btn btn-green btn-sm',
   btn = 'btn btn-outline btn-sm';
 const tabs = {
-  plans: 'Agent Plans',
-  market: 'Agent Marketplace Management',
-  addons: 'Add-on Management',
+  plans: 'Plans & billing',
   subscriptions: 'Subscription Management',
   assignments: 'Customer Agent Assignments',
   payments: 'Billing and Payments',
@@ -578,12 +576,6 @@ export default function AdminStudio() {
             {v}
           </button>
         ))}
-        <Link to="/admin/ghost-ai?view=brain" className={btn}>
-          Agent Repository
-        </Link>
-        <Link to="/admin/ghost-ai" className={btn}>
-          Agent Pricing
-        </Link>
       </nav>
       <ErrorBox error={error} />
       <section className="card space-y-4 p-5" aria-labelledby="payment-control-title">
