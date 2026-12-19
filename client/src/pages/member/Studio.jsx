@@ -82,6 +82,7 @@ function Plans({ data, act, busy, verify }) {
             <strong>
               {p.plan.name} · {p.active ? 'Active' : p.grace_until ? 'Grace period' : 'Scheduled'}
             </strong>
+            {p.access_source === 'admin_test' && <p className="mt-1 font-semibold text-amber-800">Super Admin test subscription · simulated · no payment or revenue recorded</p>}
             {p.admin_access && <p className="mt-2">Super Admin access works without a Workspace subscription or customer credits. AI model usage is still recorded by the platform.</p>}
             <p>
               {money(p.plan.price, p.plan.options?.currency)} · {p.plan.period || 'trial'} ·{' '}

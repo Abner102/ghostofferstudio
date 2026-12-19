@@ -14,6 +14,8 @@ export default function BrainAdmin({ agents, refresh, folderFiles = null, onFold
   const [busy, set] = useState(false);
   const [selection, selectFiles] = useState([]);
   const [analysis, setAnalysis] = useState(null);
+  const [batch, setBatch] = useState(null);
+  const [batchImported, setBatchImported] = useState(null);
   const [preview, setPreview] = useState(null);
   const [sample, setSample] = useState('');
   const [imported, setImported] = useState(null);
@@ -28,7 +30,7 @@ export default function BrainAdmin({ agents, refresh, folderFiles = null, onFold
       return;
     }
     selectFiles(folderFiles.map((file) => ({ file, path: file.webkitRelativePath || file.name })));
-    setAnalysis(null); setPreview(null); setImported(null); setIntegrationCheck(null);
+    setAnalysis(null); setBatch(null); setBatchImported(null); setPreview(null); setImported(null); setIntegrationCheck(null);
     onFolderLoaded?.();
   }, [folderFiles]);
   async function choose(e) {
@@ -36,16 +38,36 @@ export default function BrainAdmin({ agents, refresh, folderFiles = null, onFold
     e.target.value = '';
     if (!input.length) return;
     if (input.length > 200 || input.reduce((n, f) => n + f.size, 0) > 5 * 1024 * 1024 - 100 * 1024) return toast('Select at most 200 files totaling 4.9 MiB.', 'error');
-    setAnalysis(null); setPreview(null); setImported(null); setIntegrationCheck(null);
+    setAnalysis(null); setBatch(null); setBatchImported(null); setPreview(null); setImported(null); setIntegrationCheck(null);
     selectFiles(input.map((file) => ({ file, path: file.webkitRelativePath || file.name })));
   }
   async function analyse() {
     set(true);
     try {
       const files = await Promise.all(selection.map(async ({ file, path }) => ({ path, data: await fileData(file) })));
+      const markdownBatch = (files.length === 1 && /\.zip$/i.test(files[0].path)) ||
+        (files.length > 1 && files.every((f) => /\.(?:md|markdown)$/i.test(f.path)));
+      if (markdownBatch) {
+        const result = await request('/setup/analyze-batch', { files });
+        if (result.batch_supported !== false) {
+          setBatch(result); setAnalysis(null);
+          toast(`${result.reports.length} setup files are ready for review${result.duplicates_skipped || result.other_files_skipped ? `; skipped ${result.duplicates_skipped} duplicates and ${result.other_files_skipped} other files` : ''}.`);
+          return;
+        }
+      }
       const result = await request('/setup/analyze', { files });
       setAnalysis(result); setSetupSlug(result.analysis.slug || 'new-agent');
       toast('Agent setup analysis is ready for review.');
+    } catch (err) { toast(err.message, 'error'); }
+    finally { set(false); }
+  }
+  async function approveBatch() {
+    if (!batch?.reports?.length || !confirm(`Save all ${batch.reports.length} agent setups as private drafts? They will not be visible to customers until individually tested and published.`)) return;
+    set(true);
+    try {
+      const result = await request('/setup/approve-batch', { packages: batch.reports.map((r) => ({ files: r.package, slug: r.analysis.slug })) });
+      setBatchImported(result.items); if (result.items[0]) { setImported(result.items[0]); pick(result.items[0].agent_id); }
+      await refresh(); toast(`${result.items.length} private agent drafts were saved.`);
     } catch (err) { toast(err.message, 'error'); }
     finally { set(false); }
   }
@@ -101,11 +123,24 @@ export default function BrainAdmin({ agents, refresh, folderFiles = null, onFold
             Choose ZIP archive
             <input type="file" className="sr-only" disabled={busy} accept=".zip,application/zip" onChange={choose} />
           </label>
-          {selection.length > 0 && <button className={button} disabled={busy} onClick={() => { selectFiles([]); setAnalysis(null); setImported(null); }}>Remove selection</button>}
-          {selection.length > 0 && <button className="btn btn-green btn-sm" disabled={busy} onClick={analyse}>{busy ? 'Analysing setup…' : 'Analyse Agent Setup'}</button>}
+          {selection.length > 0 && <button className={button} disabled={busy} onClick={() => { selectFiles([]); setAnalysis(null); setBatch(null); setBatchImported(null); setImported(null); }}>Remove selection</button>}
+          {selection.length > 0 && <button className="btn btn-green btn-sm" disabled={busy} onClick={analyse}>{busy ? 'Analysing setup…' : 'Analyse Setup Files'}</button>}
           {busy && <span role="status">Uploading files securely and analysing…</span>}
         </div>
         {selection.length > 0 && <div className="max-h-48 overflow-auto rounded-lg border p-3 text-xs"><p className="mb-2 font-semibold">{selection[0].path.split('/')[0]} · {selection.length} files · {(selection.reduce((n, x) => n + x.file.size, 0) / 1024).toFixed(1)} KB</p>{selection.map((x) => <p key={x.path} className="break-all">{x.path}</p>)}</div>}
+        {batch && <div className="space-y-4 rounded-xl border border-amber-300 bg-amber-50/50 p-4 text-sm">
+          <div><h3 className="text-lg font-bold">Review agent setups · {batch.reports.length} agents</h3>
+            <p>Each Markdown file becomes a separate private draft. Exact duplicate files are skipped ({batch.duplicates_skipped}); other file types skipped: {batch.other_files_skipped}. Review the generated identities and instructions before saving.</p></div>
+          <div className="grid gap-3 md:grid-cols-2">{batch.reports.map((r) => <article className="rounded-lg border bg-white p-3" key={r.analysis.slug}>
+            <h4 className="font-bold">{r.analysis.name || r.analysis.slug}</h4><p className="text-xs text-slate-500">{r.files[0]?.path} · {r.analysis.slug}</p>
+            <p className="mt-2">{r.analysis.description}</p>
+            <p className="mt-2"><strong>Purpose:</strong> {r.analysis.role || r.analysis.responsibilities?.slice(0, 2).join('; ') || 'Review generated instructions'}</p>
+            <details className="mt-2"><summary className="cursor-pointer font-semibold">Review generated instructions</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-2 text-xs">{r.analysis.generated_instructions}</pre></details>
+            {r.analysis.warnings?.length > 0 && <p className="mt-2 text-amber-800">{r.analysis.warnings.join(' · ')}</p>}
+          </article>)}</div>
+          {batchImported && <p role="status" className="font-semibold text-emerald-800">Saved {batchImported.length} private drafts. Select each draft below to test it before publishing.</p>}
+          {!batchImported && <button className="btn btn-green" disabled={busy} onClick={approveBatch}>{busy ? 'Saving drafts…' : `Approve ${batch.reports.length} Setups as Private Drafts`}</button>}
+        </div>}
         {analysis && <SetupReport analysis={analysis.analysis} files={analysis.files} busy={busy} imported={imported} preview={preview} integrationCheck={integrationCheck} testIntegrations={testIntegrations} sample={sample} setSample={setSample} slug={setupSlug} setSlug={setSetupSlug} approve={approve} test={test} publish={publish} />}
       </section>
       {agent && (

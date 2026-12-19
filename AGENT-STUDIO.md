@@ -40,6 +40,12 @@ Before launch, exercise hosted inference, payment and email delivery, actual OAu
 4. Under My AI Agents complete setup and activate the agent. Add the company, products, pricing and audience under Business Brain & conversations. Upload a text-searchable document and wait for ready. Ask for a launch campaign mentioning a product from the document.
 5. Copy the conversation ID to an authorized second client and request the history. Disconnect the first connection and confirm that the second one still works.
 
+### Super Admin batch setup imports and paid-plan testing
+
+In Agent brains & versions, upload a ZIP containing one Markdown setup per agent to analyze the files independently. Exact duplicate contents are skipped. Review the generated agent names, purpose and warnings, then approve the batch into private drafts. Each draft must be tested and published separately before customers can see it. This importer expects Markdown files for this batch workflow; use the regular folder/ZIP package flow for structured packages with `agent.json` and `instructions.md`.
+
+In Subscription Management, start a simulated Workspace subscription to exercise plan-specific agent access, models, limits, and credits from the Super Admin account. The test lasts one day and can be ended early. It does not charge Paystack, create an invoice, or count as revenue. Payment enforcement for customers stays enabled. Unused test credits are removed when the test ends; model usage still incurs the platform's actual provider cost.
+
 ## Runtime contract
 
 Only declarative JSON files under workflows/ execute. See the example package. The worker selects the workflow matching the most case-insensitive phrases from match. Empty match is a fallback. Ties use path order. Available steps are search_business_knowledge, read_memory and read_history. The single-pass output template supports {{task}}, {{context}}, {{parameters}}, {{business.company}} and the other profile field names, {{knowledge}}, {{memory}}, {{previous}} and {{summary}}. Treat templates as customer-visible. Workflows never run JavaScript, Python, network commands or shell commands. Scripts and tool definitions are stored for inspection only. Binary agent attachments are stored but not used as prompt text.

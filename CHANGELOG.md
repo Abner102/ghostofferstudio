@@ -1,5 +1,12 @@
 # CHANGELOG.md - Development Milestones and Changes
 
+## Agent setup batch imports and Super Admin plan testing
+
+- Added ZIP batch analysis for one Markdown setup per agent, skipping byte-identical duplicate files and reviewing each generated agent before saving.
+- Added atomic batch approval into private drafts; every agent remains unpublished until it is individually tested and published from the Agent Repository.
+- Added a one-day simulated Workspace subscription for the signed-in Super Admin with plan-selected agents, model tier, limits and credits. It creates no Paystack charge, invoice or revenue entry; stopping it removes unused test credits.
+- Kept payment enforcement enabled and excluded simulated subscriptions from active customer and subscription reporting.
+
 ## Automatic specialist access and request routing
 
 - Workspace checkout now provisions the plan's included agents automatically; the customer no longer chooses an install roster.

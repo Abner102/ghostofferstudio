@@ -94,7 +94,7 @@ ownerPlatform.get(
   ah(async (req, res) => {
     const [counts] =
       await list(`SELECT (SELECT count(*) FROM ai_agents WHERE status='published') AS published,(SELECT count(*) FROM ai_brains) AS brains,
- (SELECT count(*) FROM studio_passes WHERE starts<=now() AND ends>now() AND stopped_at IS NULL) AS terms,
+ (SELECT count(*) FROM studio_passes WHERE starts<=now() AND ends>now() AND stopped_at IS NULL AND access_source<>'admin_test') AS terms,
  (SELECT count(*) FROM mcp_connections c JOIN users u ON u.id=c.user_id WHERE c.status='active' AND c.account_version=u.token_version AND u.is_active) AS connected,
  (SELECT count(*) FROM ai_agent_executions WHERE status='queued') AS queued,
  (SELECT count(*) FROM ai_agent_executions WHERE status='failed' AND created_at>now()-interval '24 hours') AS failed`);

@@ -33,6 +33,7 @@ export async function migrate({ log = console.log, retry = 0 } = {}) {
     await client.query(sql);
     await client.query(await readFile(path.join(here, 'platform.sql'), 'utf8'));
     await client.query(await readFile(path.join(here, 'management.sql'), 'utf8'));
+    await client.query(await readFile(path.join(here, 'superadmin-test.sql'), 'utf8'));
     await client.query(await readFile(path.join(here, 'tokens.sql'), 'utf8'));
     await client.query(await readFile(path.join(here, 'renewals.sql'), 'utf8'));
     await client.query(await readFile(path.join(here, 'notifications-templates.sql'), 'utf8'));

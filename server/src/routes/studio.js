@@ -24,6 +24,7 @@ import {
   addSelection,
   refundStudio,
   provisionSuperAdminAgents,
+  provision,
 } from '../services/studio-billing.js';
 import { catalog, begin, finish, permissions, plugins } from '../services/studio-plugins.js';
 import { analyze, metrics } from '../services/studio-advisor.js';
@@ -247,7 +248,7 @@ post(studio, '/disconnect', z.object({ id }), async (d, u) => {
 
 adminStudio.get(
   '/',
-  ah(async (_req, res) => {
+  ah(async (req, res) => {
     const models = await rows(nativeModels + ' ORDER BY m.priority,m.label');
     res.json({
       plans: await rows(
@@ -257,6 +258,10 @@ adminStudio.get(
       models: models.map((m) => ({ ...m, configured: !!modelCredentials(m) })),
       policy: await one('SELECT * FROM studio_policy'),
       paymentControl: await one('SELECT enforcement_enabled,updated_by,updated_at,reason FROM studio_payment_control WHERE singleton=true'),
+      testSubscription: (await rows(`SELECT id,plan->>'code' AS code,plan->>'name' AS name,ends,
+        ARRAY(SELECT a.name FROM ai_agents a JOIN studio_selections x ON x.agent_id=a.id WHERE x.pass_id=p.id) AS agents
+        FROM studio_passes p WHERE user_id=$1 AND kind='workspace' AND access_source='admin_test'
+          AND starts<=now() AND ends>now() AND stopped_at IS NULL ORDER BY starts DESC LIMIT 1`, [req.user.id]))[0] || null,
       paymentControlAudit: await rows(`SELECT a.previous_enabled,a.new_enabled,a.reason,a.created_at,u.email AS admin
         FROM studio_payment_control_audit a LEFT JOIN users u ON u.id=a.admin_id ORDER BY a.created_at DESC LIMIT 50`),
       promotionalAccounts: await rows(`SELECT DISTINCT ON (u.id) u.id,u.email,p.plan->>'name' AS plan,p.ends,p.created_at
@@ -273,7 +278,7 @@ adminStudio.get(
         "SELECT reference,plan->>'name' AS name,coalesce(plan->'options'->>'currency','NGN') AS currency,amount,status,refund_status,created_at FROM studio_invoices ORDER BY created_at DESC LIMIT 200",
       ),
       customers:
-        await rows(`SELECT p.id,u.email,p.kind,ARRAY(SELECT name FROM ai_agents a JOIN studio_selections x ON x.agent_id=a.id WHERE x.pass_id=p.id) AS agents,p.plan->>'name' AS name,p.ends,p.stopped_at,p.requests,p.executions,
+        await rows(`SELECT p.id,u.email,p.kind,p.access_source,ARRAY(SELECT name FROM ai_agents a JOIN studio_selections x ON x.agent_id=a.id WHERE x.pass_id=p.id) AS agents,p.plan->>'name' AS name,p.ends,p.stopped_at,p.requests,p.executions,
       (SELECT coalesce(sum(l.amount),0)::bigint FROM studio_ledger l WHERE l.user_id=u.id AND l.valid_from<=now()) AS balance
       FROM studio_passes p JOIN users u ON p.user_id=u.id ORDER BY p.created_at DESC LIMIT 300`),
     });
@@ -294,6 +299,47 @@ post(adminStudio, '/payment-control', z.object({
   });
   if (result.changed) await audit(req, 'studio.payment_enforcement', 'studio_payment_control', null, result);
   return result;
+});
+
+post(adminStudio, '/test-subscription', z.object({ code }), async (d, u) => {
+  if (u.role !== 'super_admin') throw forbidden();
+  return withTransaction(async (c) => {
+    const { rows: [owner] } = await c.query("SELECT id FROM users WHERE id=$1 AND role='super_admin' AND is_active FOR UPDATE", [u.id]);
+    if (!owner) throw forbidden();
+    const { rows: [current] } = await c.query(`SELECT id FROM studio_passes WHERE user_id=$1 AND kind='workspace'
+      AND starts<=now() AND ends>now() AND stopped_at IS NULL FOR UPDATE`, [u.id]);
+    if (current) throw conflict('End the active Workspace pass before starting a Super Admin test subscription.');
+    const { rows: [plan] } = await c.query(`SELECT p.*,ARRAY(SELECT a.id FROM studio_plan_agents x JOIN ai_agents a ON a.id=x.agent_id
+      WHERE x.code=p.code AND a.status='published' AND a.sales_mode<>'hidden' ORDER BY a.name) AS agents
+      FROM studio_plans p WHERE p.code=$1 AND p.kind='workspace' AND NOT p.archived`, [d.code]);
+    if (!plan) throw notFound('Workspace plan not found.');
+    const selection = (plan.agents || []).slice(0, plan.agent_limit);
+    if (!selection.length) throw conflict('Assign and publish agents to this plan before testing it.');
+    const snapshot = { ...plan, simulated: true, payment_status: 'not_charged' };
+    const { rows: [pass] } = await c.query(`INSERT INTO studio_passes(user_id,kind,plan,ends,access_source)
+      VALUES($1,'workspace',$2,now()+interval '1 day','admin_test') RETURNING *`, [u.id, snapshot]);
+    await provision(c, u.id, pass, selection);
+    if (Number(plan.tokens) > 0) await c.query(`INSERT INTO studio_ledger(entry,user_id,amount,reason)
+      VALUES($1,$2,$3,'Super Admin simulated plan allowance')`, [`admin-test:${pass.id}:grant`, u.id, plan.tokens]);
+    return { id: pass.id, code: plan.code, name: plan.name, ends: pass.ends, agents: selection.length, simulated: true };
+  });
+});
+post(adminStudio, '/test-subscription/stop', z.object({ id }), async (d, u) => {
+  if (u.role !== 'super_admin') throw forbidden();
+  return withTransaction(async (c) => {
+    const { rows: [pass] } = await c.query(`SELECT id FROM studio_passes WHERE id=$1 AND user_id=$2
+      AND access_source='admin_test' AND stopped_at IS NULL FOR UPDATE`, [d.id, u.id]);
+    if (!pass) throw notFound('Active Super Admin test subscription not found.');
+    const entry = `admin-test:${pass.id}:grant`;
+    const { rows: [usage] } = await c.query(`SELECT greatest(coalesce(sum(amount),0),0)::bigint AS remaining
+      FROM studio_ledger l WHERE l.user_id=$1 AND (l.entry=$2 OR l.execution_id IN
+        (SELECT id FROM ai_agent_executions WHERE pass_id=$3))`, [u.id, entry, pass.id]);
+    if (Number(usage.remaining) > 0) await c.query(`INSERT INTO studio_ledger(entry,user_id,amount,reason)
+      VALUES($1,$2,$3,'Revoke unused Super Admin simulated plan allowance') ON CONFLICT DO NOTHING`,
+      [`admin-test:${pass.id}:revoke`, u.id, -usage.remaining]);
+    await c.query('UPDATE studio_passes SET stopped_at=now() WHERE id=$1', [pass.id]);
+    return { stopped: true, id: pass.id };
+  });
 });
 const plan = z.object({
   code,
@@ -492,13 +538,13 @@ adminStudio.get(
     );
     const agents = await rows(
       `SELECT a.name,a.currency,
- (SELECT count(*) FROM studio_selections x JOIN studio_passes p ON p.id=x.pass_id WHERE x.agent_id=a.id AND ($3::text IS NULL OR p.plan->>'code'=$3)
+ (SELECT count(*) FROM studio_selections x JOIN studio_passes p ON p.id=x.pass_id WHERE x.agent_id=a.id AND p.access_source<>'admin_test' AND ($3::text IS NULL OR p.plan->>'code'=$3)
  AND p.created_at>=coalesce($1::date,'-infinity'::date) AND p.created_at<coalesce($2::date+1,'infinity'::date)) AS included,
  (SELECT count(*) FROM agent_billing_records b WHERE b.agent_id=a.id AND b.status='paid' AND b.created_at>=coalesce($1::date,'-infinity'::date) AND b.created_at<coalesce($2::date+1,'infinity'::date)) AS purchased,
  (SELECT coalesce(sum(amount_minor),0) FROM agent_billing_records b WHERE b.agent_id=a.id AND b.status='paid' AND b.is_addon AND b.created_at>=coalesce($1::date,'-infinity'::date) AND b.created_at<coalesce($2::date+1,'infinity'::date)) AS addon_revenue,
  count(e.id) AS runs,coalesce(sum(e.input_tokens+e.output_tokens),0) AS tokens,coalesce(sum(e.cost_microusd),0) AS cost FROM ai_agents a
  LEFT JOIN ai_agent_executions e ON a.id=e.agent_id AND e.created_at>=coalesce($1::date,'-infinity'::date) AND e.created_at<coalesce($2::date+1,'infinity'::date)
- AND ($3::text IS NULL OR EXISTS(SELECT FROM studio_passes p WHERE p.id=e.pass_id AND p.plan->>'code'=$3))
+ AND ($3::text IS NULL OR EXISTS(SELECT FROM studio_passes p WHERE p.id=e.pass_id AND p.access_source<>'admin_test' AND p.plan->>'code'=$3))
  WHERE ($4::uuid IS NULL OR a.id=$4) GROUP BY a.id ORDER BY purchased DESC,included DESC`,
       args,
     );

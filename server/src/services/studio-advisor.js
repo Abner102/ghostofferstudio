@@ -12,7 +12,7 @@ export async function metrics() {
       (SELECT count(*) FROM ai_agent_subscriptions WHERE cancelled_at IS NOT NULL OR cancel_at_period_end) AS cancellations,
       (SELECT coalesce(sum(cost),0) FROM studio_model_calls) AS models,
       (SELECT coalesce(sum(cost),0) FROM studio_actions) AS plugins,
-      (SELECT coalesce(sum(requests*(plan->>'request_cost')::bigint+(plan->>'storage_cost')::bigint),0) FROM studio_passes WHERE starts<=now()) AS overhead,
+      (SELECT coalesce(sum(requests*(plan->>'request_cost')::bigint+(plan->>'storage_cost')::bigint),0) FROM studio_passes WHERE starts<=now() AND access_source<>'admin_test') AS overhead,
       (SELECT count(*) FROM ai_events WHERE outcome IN ('failed','invalid','429') AND created_at>now()-interval '1 day') AS api_errors`),
     rows(`SELECT a.name,count(*) AS runs,count(*) FILTER (WHERE e.status='failed') AS failures,
       round(avg(extract(epoch FROM e.finished_at-e.started_at)),1) AS seconds,sum(input_tokens+output_tokens) AS tokens
@@ -23,7 +23,7 @@ export async function metrics() {
       `SELECT provider,count(*) AS calls,count(*) FILTER(WHERE NOT success) AS failures,round(avg(latency)) AS ms FROM studio_actions WHERE created_at>now()-interval '30 days' GROUP BY provider`,
     ),
     rows(
-      `SELECT plan->>'name' AS name,count(*) AS subscriptions,sum(requests) AS requests,sum(executions) AS runs FROM studio_passes WHERE starts<=now() AND ends>now() AND stopped_at IS NULL GROUP BY 1`,
+      `SELECT plan->>'name' AS name,count(*) AS subscriptions,sum(requests) AS requests,sum(executions) AS runs FROM studio_passes WHERE starts<=now() AND ends>now() AND stopped_at IS NULL AND access_source<>'admin_test' GROUP BY 1`,
     ),
     rows(
       `SELECT topic,count(*) AS reports FROM studio_feedback WHERE created_at>now()-interval '30 days' GROUP BY topic`,

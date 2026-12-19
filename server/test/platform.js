@@ -142,6 +142,28 @@ export async function testPlatform({ base, query, call, admin, alice, bob, agent
     assert.equal((await query("SELECT count(*) n FROM studio_ledger WHERE user_id=$1 AND execution_id=$2 AND reason='hold'", [admin.id, adminJob.id])).rows[0].n, 0);
     const adminModelUsage = (await query('SELECT count(*) n,sum(cost) cost FROM studio_model_calls WHERE execution_id=$1 AND user_id=$2', [adminJob.id, admin.id])).rows[0];
     assert.ok(adminModelUsage.n > 0 && adminModelUsage.cost > 0);
+    const previousPlanAgents = (await query("SELECT agent_id FROM studio_plan_agents WHERE code='basic'")).rows.map((r) => r.agent_id);
+    await query("DELETE FROM studio_plan_agents WHERE code='basic'");
+    await query("INSERT INTO studio_plan_agents(code,agent_id) VALUES('basic',$1)", [agent_id]);
+    const invoicesBeforeTest = Number((await query('SELECT count(*) n FROM studio_invoices WHERE user_id=$1', [admin.id])).rows[0].n);
+    const balanceBeforeTest = Number((await query('SELECT coalesce(sum(amount),0) n FROM studio_ledger WHERE user_id=$1', [admin.id])).rows[0].n);
+    const simulated = await call(admin.token, '/api/admin/studio/test-subscription', { code: 'basic' });
+    assert.equal(simulated.simulated, true);
+    const simulatedPass = (await query('SELECT access_source,plan FROM studio_passes WHERE id=$1', [simulated.id])).rows[0];
+    assert.equal(simulatedPass.access_source, 'admin_test');
+    assert.equal(simulatedPass.plan.code, 'basic');
+    assert.equal((await query('SELECT 1 FROM studio_selections WHERE pass_id=$1 AND agent_id=$2', [simulated.id, agent_id])).rowCount, 1);
+    const paidPlanWorkspace = await call(admin.token, '/api/member/studio');
+    assert.equal(paidPlanWorkspace.adminWorkspace, false);
+    assert.equal(paidPlanWorkspace.passes.find((p) => p.id === simulated.id).access_source, 'admin_test');
+    assert.equal((await query('SELECT count(*) n FROM studio_invoices WHERE user_id=$1', [admin.id])).rows[0].n, invoicesBeforeTest);
+    await call(admin.token, '/api/admin/studio/test-subscription/stop', { id: simulated.id });
+    assert.ok((await query('SELECT stopped_at FROM studio_passes WHERE id=$1', [simulated.id])).rows[0].stopped_at);
+    assert.equal(Number((await query('SELECT coalesce(sum(amount),0) n FROM studio_ledger WHERE user_id=$1', [admin.id])).rows[0].n), balanceBeforeTest);
+    assert.equal((await query('SELECT ai_access_basis(id) basis FROM ai_agent_subscriptions WHERE user_id=$1 AND agent_id=$2', [admin.id, agent_id])).rows[0].basis, 'grant');
+    for (const oldAgent of previousPlanAgents)
+      await query("INSERT INTO studio_plan_agents(code,agent_id) VALUES('basic',$1) ON CONFLICT DO NOTHING", [oldAgent]);
+    if (!previousPlanAgents.includes(agent_id)) await query("DELETE FROM studio_plan_agents WHERE code='basic' AND agent_id=$1", [agent_id]);
     await query("UPDATE users SET role='member' WHERE id=$1", [admin.id]);
     assert.notEqual((await query('SELECT ai_access_basis(id) basis FROM ai_agent_subscriptions WHERE user_id=$1 AND agent_id=$2', [admin.id, agent_id])).rows[0].basis, 'grant');
     await query("UPDATE users SET role='super_admin' WHERE id=$1", [admin.id]);

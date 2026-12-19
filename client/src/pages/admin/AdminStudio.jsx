@@ -499,6 +499,7 @@ export default function AdminStudio() {
     [busy, lock] = useState(false),
     [key, choose] = useState(''),
     [reason, setReason] = useState('');
+  const [testPlan, setTestPlan] = useState('');
   const toast = useToast();
   async function load() {
     try {
@@ -623,6 +624,21 @@ export default function AdminStudio() {
           </ul>
         </details>
       </section>
+      <section className="card space-y-3 p-5" aria-labelledby="test-subscription-title">
+        <div>
+          <h2 id="test-subscription-title" className="text-lg font-bold">Super Admin paid-plan test</h2>
+          <p className="text-sm">Start a one-day simulated Workspace subscription on your Super Admin account. It uses the plan’s agents, model tier, limits and credits. No payment, invoice or revenue is recorded.</p>
+        </div>
+        {data.testSubscription ? <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
+          <p><strong>Testing {data.testSubscription.name}</strong> · {data.testSubscription.agents?.join(', ')} · ends {new Date(data.testSubscription.ends).toLocaleString()}</p>
+          <button className={btn} disabled={busy} onClick={() => act('test-subscription/stop', { id: data.testSubscription.id })}>End test subscription</button>
+        </div> : <div className="flex flex-wrap gap-2">
+          <select className="input max-w-sm" value={testPlan || data.plans.find((p) => p.kind === 'workspace' && !p.archived)?.code || ''} onChange={(e) => setTestPlan(e.target.value)}>
+            {data.plans.filter((p) => p.kind === 'workspace' && !p.archived).map((p) => <option key={p.code} value={p.code}>{p.name} · {p.agent_limit} slots · {Number(p.tokens).toLocaleString()} credits{p.enabled ? '' : ' · sales disabled'}</option>)}
+          </select>
+          <button className="btn btn-green btn-sm" disabled={busy || !data.plans.some((p) => p.kind === 'workspace' && !p.archived)} onClick={() => act('test-subscription', { code: testPlan || data.plans.find((p) => p.kind === 'workspace' && !p.archived)?.code })}>Start simulated subscription</button>
+        </div>}
+      </section>
       {['plans', 'credits'].includes(tab) && (
         <>
           {pick(plans, 'Create New Plan')}
@@ -669,6 +685,7 @@ export default function AdminStudio() {
                 <strong>
                   {p.email} · {p.name}
                 </strong>
+                {p.access_source === 'admin_test' && <p className="font-semibold text-amber-800">Super Admin simulated test · no invoice or revenue</p>}
                 <p>
                   {p.balance} tokens · {p.requests} requests · {p.executions} executions · Ends{' '}
                   {new Date(p.ends).toLocaleDateString()}
@@ -681,9 +698,9 @@ export default function AdminStudio() {
                 <button
                   className={btn}
                   disabled={busy}
-                  onClick={() => confirm('End this term immediately?') && act('stop', { id: p.id })}
+                  onClick={() => confirm('End this term immediately?') && act(p.access_source === 'admin_test' ? 'test-subscription/stop' : 'stop', { id: p.id })}
                 >
-                  Stop access
+                  {p.access_source === 'admin_test' ? 'End test' : 'Stop access'}
                 </button>
               )}
             </div>
