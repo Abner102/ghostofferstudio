@@ -114,6 +114,12 @@ export async function enqueueAgentExecution({ userId, agentId, source, task, cha
     }
     if(chat){
       if(!pass)throw forbidden('A Workspace plan is required for chat.');
+      if(chat.media) {
+        if ((chat.documents?.length || 0) + 1 > (pass.plan.options?.attachments ?? 3))
+          throw forbidden('This request exceeds the attachment limit on your plan.');
+        if (!(await client.query('SELECT id FROM studio_chat_media WHERE user_id=$1 AND id=$2',[userId,chat.media])).rowCount)
+          throw forbidden('Choose media from your own library.');
+      }
       if(chat.documents?.length){
         if(chat.documents.length > (pass.plan.options?.attachments ?? 3))
           throw forbidden('This request exceeds the attachment limit on your plan.');

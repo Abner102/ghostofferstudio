@@ -89,7 +89,8 @@ export async function checkChat(base, token, agent) {
         );
       }
       await button('New chat').click();
-      await button('Introduce my business').click();
+      await panel.getByText('Working with Bob', {exact:true}).waitFor();
+      await button('Update business details').click();
       await button('Skip question').waitFor();
       await button('Back to chat').click();
       await button('Attach documents').click();

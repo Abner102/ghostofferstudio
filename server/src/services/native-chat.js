@@ -16,6 +16,7 @@ export async function chat(
   tool,
   meter,
   stream = null,
+  frame = null,
 ) {
   const anthropic = provider === 'anthropic';
   const headers = {
@@ -41,8 +42,14 @@ export async function chat(
   if (stream) body.stream = true;
   const result = { model, provider, inputTokens: 0, outputTokens: 0, costMicrousd: 0 };
   for (let turn = 0; turn < 2; turn++) {
-    const payload = JSON.stringify(body);
-    const budget = Buffer.byteLength(payload) + 1024;
+    // Meter a bounded image allowance instead of the base64 transport bytes.
+    const budget = Buffer.byteLength(JSON.stringify(body)) + 1024 + (frame ? 2048 : 0);
+    const payload = frame ? JSON.stringify({ ...body, messages: messages.map((m, index) =>
+      index === (anthropic ? 0 : 1) ? { role:'user', content:[
+        anthropic ? {type:'image',source:{type:'base64',media_type:'image/jpeg',data:frame}}
+          : {type:'image_url',image_url:{url:'data:image/jpeg;base64,' + frame}},
+        {type:'text',text:user},
+      ] } : m) }) : JSON.stringify(body);
     const estimate = (input, output) => Math.ceil((input * Number(input_cost) + output * Number(output_cost)) / 1e6);
     const finish = await meter(turn, budget + limit, estimate(budget, limit));
     const usage = { input: 0, output: 0, cost: 0, success: false };

@@ -200,6 +200,9 @@ export async function exercise({ shop, manage, pay, agent_id, call, registered, 
       ),
     );
     for (const id of [b, c]) await shop('/permissions', { id, agents: [agent_id] });
+    const { reads } = await call(registered.token, '/api/member/studio/chat');
+    assert.deepEqual(reads.map(item => item.connection_id).sort(), [b,c].sort());
+    assert.ok(reads.every(item => item.agent_id === agent_id && item.operation));
     await call(alice.token, '/api/member/studio/permissions', { id: a, agents: [agent_id] }, 404);
     assert.equal((await chat('list_connected_plugins', { agent_id })).items.length, 2);
     const steps = [

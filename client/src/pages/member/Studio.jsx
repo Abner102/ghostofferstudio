@@ -6,7 +6,6 @@ import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { ErrorBox, PageLoader, useToast } from '../../components/ui';
 import WorkspaceChat from './WorkspaceChat';
-import PlainAssistant from '../../components/PlainAssistant';
 
 const base = '/member/studio',
   root = '/dashboard/ai/';
@@ -582,7 +581,7 @@ export default function Studio({ section }) {
     [error, fail] = useState('');
   const toast = useToast();
   useEffect(() => {
-    if (section !== 'workspace' || user?.role === 'super_admin') return;
+    if (section !== 'workspace') return;
     const t = setInterval(load, 30000);
     return () => clearInterval(t);
   }, [section]);
@@ -636,10 +635,6 @@ export default function Studio({ section }) {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    if (section === 'workspace' && user?.role === 'super_admin') {
-      set({ superAdmin: true });
-      return;
-    }
     const code = params.get('code'),
       state = params.get('state'),
       reference = params.get('reference');
@@ -652,7 +647,6 @@ export default function Studio({ section }) {
     }
   }, []);
   if (!data) return error ? <ErrorBox error={error} onRetry={load} /> : <PageLoader />;
-  if (section === 'workspace' && user?.role === 'super_admin') return <PlainAssistant />;
   if (section === 'workspace')
     return (
       <WorkspaceChat

@@ -39,6 +39,19 @@ export async function workspaceJourney({ call, query, owner, buyer, password, al
     [other.id, user, job.id]), { code: '23503' });
   await send('Research', { agent: specialist }, 403);
   await send('Hi', { agent: randomUUID() }, 403);
+  const image = { name:'private.png',mime:'image/png',data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' };
+  await chat('media',{...image,data:Buffer.from('wrong format').toString('base64')},400);
+  await chat('media',{...image,name:'../private.png'},400);
+  const media = await chat('media',image,201);
+  assert.equal((await chat('media/'+media.id)).body,image.data);
+  await call(alice.token, '/api/member/studio/chat/media/'+media.id,undefined,404);
+  await call(alice.token, '/api/member/studio/chat/media/'+media.id,undefined,404,'DELETE');
+  await send('Read this image',{media:randomUUID()},403);
+  const attached = await send('Discuss my photo',{media:media.id});
+  assert.equal((await run(attached)).turns[0].media,media.id);
+  assert.match(prompts.at(-1),/cannot see or hear/);
+  await chat('media/'+media.id,undefined,200,'DELETE');
+  await chat('media/'+media.id,undefined,404);
   console.log('PASS verified buyer, private Brain, model, logout, login, restored history, API and database isolation');
 
   const { plans } = await owner('studio');
@@ -60,6 +73,7 @@ export async function workspaceJourney({ call, query, owner, buyer, password, al
     assert.equal((await query('SELECT model FROM ai_agent_executions WHERE user_id=$1 AND id=$2',
       [user, handoff.id])).rows[0].model, models.find(m => m.code === 'premium').model);
     await send('Read this', { documents: [randomUUID()] }, 403);
+    await chat('media',image,403);
     await member('brain/tools/upload_business_document', { name: 'limit.txt', data: Buffer.from('x').toString('base64') }, 400);
     await chat('draft', { execution: handoff.id, recipient: buyer.user.email, subject: 'Title', body: 'Text' }, 403);
     await member('brain/tools/list_connected_plugins', { agent_id }, 403);

@@ -22,6 +22,7 @@ async function replay(db, user, d) {
   if (!prior.conversation_id || (d.conversation_id && prior.conversation_id !== d.conversation_id) ||
     (d.agent && d.agent !== agent) || (job ? job.request_data.task : team.objective) !== d.task ||
     !isDeepStrictEqual(d.documents, job?.request_data.chat?.documents || []) ||
+    d.media !== job?.request_data.chat?.media ||
     !isDeepStrictEqual(d.plugin || null, job?.request_data.chat?.plugin || null) ||
     (d.specialists.length && (!team || team.plan.length !== d.specialists.length + 1 ||
       !team.plan.slice(0, -1).every(a => d.specialists.includes(a.agent)))))
@@ -56,7 +57,7 @@ export async function dispatchChat(user, d) {
     const transaction = fn => fn(db);
     let result;
     if (specialists.length) {
-      if (d.documents.length || d.plugin) throw badRequest('Team requests cannot include direct attachments or reads.');
+      if (d.documents.length || d.media || d.plugin) throw badRequest('Team requests cannot include direct attachments or reads.');
       if (d.task.length > 5000) throw badRequest('Keep a project brief under 5,000 characters.');
       const project = await startProject(user, { ...d, lead: agent, specialists, objective: d.task }, transaction);
       result = { ...project, team: true };
@@ -64,7 +65,7 @@ export async function dispatchChat(user, d) {
       result = await enqueueAgentExecution({
         userId: user, agentId: agent, source: 'website', task: d.task,
         conversation_id: d.conversation_id, idempotency_key: 'chat-' + d.request_key,
-        chat: { documents: d.documents, plugin: d.plugin || null },
+        chat: { documents: d.documents, media: d.media, plugin: d.plugin || null },
       }, transaction);
     }
     const saved = await learnFromChat(db, user, agent, d.task);

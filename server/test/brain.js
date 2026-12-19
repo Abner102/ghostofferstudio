@@ -137,11 +137,32 @@ try {
     const greeting = await call(admin.token, '/api/admin/studio/assistant', { message: 'hello', history: [] });
     assert.match(greeting.reply, /Hello/);
     assert.equal(greeting.remaining_today, 19);
+    const thread = '/api/admin/studio/assistant/threads/' + greeting.conversation_id;
+    assert.equal((await call(admin.token, thread)).turns[0].reply, greeting.reply);
+    await call(alice.token, thread, undefined, 403);
+    const secondAdmin = await user('admin-other', 'super_admin');
+    await call(secondAdmin.token, thread, undefined, 404);
+    await call(secondAdmin.token, '/api/admin/studio/assistant', {message:'Hi',conversation_id:greeting.conversation_id},404);
+    await call(admin.token,thread,{title:'My business'},200,'PATCH');
+    const resumed = await call(admin.token,'/api/admin/studio/assistant',{message:'Continue',conversation_id:greeting.conversation_id});
+    assert.equal(resumed.conversation_id,greeting.conversation_id);
+    assert.equal((await call(admin.token,thread)).turns.length,2);
+    assert.equal((await call(admin.token,'/api/admin/studio/assistant/threads?q=business')).items[0].title,'My business');
+    await call(admin.token,thread,undefined,200,'DELETE');
+    await call(admin.token,thread,undefined,404);
     assert.equal(Number((await query('SELECT count(*) AS n FROM ai_agent_subscriptions WHERE user_id=$1', [admin.id])).rows[0].n), 0,
       'the plain Super Admin chatbot does not create agent subscriptions');
     assert.equal((await query('SELECT user_id FROM studio_model_calls WHERE model_id=$1 ORDER BY created_at DESC LIMIT 1', [chatModel.id])).rows[0].user_id, admin.id,
       'plain chat inference is attributed to the Super Admin');
     console.log('PASS subscription-free Super Admin chatbot uses the configured model directly');
+    if (process.env.CHAT_BROWSER === '1') {
+      await (await import('./admin-chat-browser.js')).adminChatBrowser(base,admin);
+      const { rows:[picture] } = await query(
+        "SELECT id FROM studio_chat_media WHERE user_id=$1 AND mime='image/png' LIMIT 1",[admin.id]);
+      const { mediaContext } = await import('../src/services/chat-media.js');
+      const preview = await mediaContext(admin.id,picture.id,{provider:'anthropic'});
+      assert.equal(preview.frame, undefined);
+    }
   } finally { globalThis.fetch = providerFetch; }
   const emptyBrain = await call(bob.token, '/api/member/brain');
   assert.deepEqual(emptyBrain.profile, {}, 'customers can open their own Business information before activating an AI employee');

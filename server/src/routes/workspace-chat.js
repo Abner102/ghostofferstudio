@@ -8,6 +8,7 @@ import { passFor } from '../services/studio-billing.js';
 import { requireSlot } from '../services/workforce.js';
 import { dispatchChat } from '../services/chat-dispatch.js';
 import { chatWorkspace } from '../services/chat-workspace.js';
+import { chatMedia } from '../services/chat-media.js';
 import { sendEmail } from '../services/email.js';
 import { audit } from '../services/audit.js';
 
@@ -20,6 +21,7 @@ const one = async (sql, values, db = { query }) => {
   return record;
 };
 const title = z.string().trim().min(1).max(100);
+router.use('/media', chatMedia);
 const onboarding = [
   ['company', 'What is your business called?'],
   ['description', 'What does your business do?'],
@@ -182,6 +184,7 @@ router.get(
  ELSE coalesce(e.request_data->'chat'->>'objective',e.request_data->>'task') END AS message,
  (e.request_data->'chat'->>'onboarding'='true') AS onboarding,e.result_data->>'text' AS reply,
  e.request_data->'chat'->'documents' AS documents,e.request_data->'chat'->'plugin' AS plugin,e.request_data->>'projectId' AS project,
+ e.request_data->'chat'->>'media' AS media,
  e.result_data->'tools' AS tools,e.chat_read_result AS integration,
  (SELECT json_agg(json_build_object('recipient',m.recipient,'subject',m.subject,'status',coalesce(l.delivery_status,l.status,m.status)) ORDER BY m.created_at DESC)
   FROM studio_chat_mail m LEFT JOIN email_logs l ON l.user_id=m.user_id AND l.template='chat:'||m.id
@@ -263,6 +266,7 @@ router.post(
           request_key: id,
           task: z.string().trim().min(1).max(12000),
           documents: z.array(id).max(3).default([]),
+          media: id.optional(),
           specialists: z.array(id).max(9).default([]),
           plugin: z
             .object({ connection_id: id, operation: z.string().max(50), input: z.string().max(250).optional() })

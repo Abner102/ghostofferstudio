@@ -60,7 +60,7 @@ export async function routeWorkspaceRequest(db, user, request, previous) {
   const specialists = [...request.specialists];
   // Distinct deliverables can use a bounded team project. Direct attachments
   // and integration reads are never automatically shared across a team.
-  if (!specialists.length && remaining && lead.shared && !request.plugin && !request.documents.length && request.task.length <= 5000) {
+  if (!specialists.length && remaining && lead.shared && !request.plugin && !request.media && !request.documents.length && request.task.length <= 5000) {
     const capacity = Math.min(rules.teamSize, pass.plan.execution_limit - pass.executions,
       pass.plan.request_limit - pass.requests,
       pass.plan.rpm - (Date.now() - new Date(pass.window_start).getTime() < 60000 ? pass.recent : 0));

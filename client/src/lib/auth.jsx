@@ -107,7 +107,7 @@ export const useAuth = () => useContext(AuthContext);
 /** Optional course onboarding never blocks a customer's AI Workspace. */
 export function homePathFor(user) {
   if (!user) return '/login';
-  if (user.role === 'super_admin') return '/admin';
+  if (user.role === 'super_admin') return '/admin/ghost-ai';
   if(user.role==='main_admin')return '/operations';
   return '/dashboard/ai/workspace';
 }

@@ -1,5 +1,12 @@
 # CHANGELOG.md - Development Milestones and Changes
 
+## Personal chat and private media
+
+- Added a shared chat design with a first-name greeting, business shortcuts, top-bar voice notes and access to connected apps.
+- Saved direct admin conversations separately from agent work and added search, archive, rename and deletion.
+- Added account-scoped image, short video and voice uploads, playback and optional visual previews within existing storage limits. Enabled same-origin microphone permission on Vercel.
+- Added database, access-control, provider payload and browser tests. No new server credentials are required.
+
 ## Subscription-based customer chat
 
 - Made chat the member landing page and separated history, composition, streaming and message controls.

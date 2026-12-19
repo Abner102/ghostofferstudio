@@ -17,7 +17,7 @@ const heading = {
   rename: 'Rename conversation',
   delete: 'Delete conversation',
 };
-export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPlugin, task, mutate, limit = 3 }) {
+export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPlugin, task, mutate, limit = 3, reads, direct }) {
   const dialog = useRef(null);
   const { kind, turn } = panel;
   const [error, fail] = useState(''),
@@ -34,7 +34,6 @@ export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPl
   const resource = {
     memory: 'get_agent_memory',
     documents: 'list_business_documents',
-    plugin: 'list_connected_plugins',
   }[kind];
   useEffect(() => {
     const d = dialog.current;
@@ -83,14 +82,14 @@ export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPl
       lock(false);
     }
   };
-  const option = list?.find((x) => x.connection_id === connection);
+  const option = reads?.find((x) => x.connection_id === connection);
   async function submit(e) {
     e.preventDefault();
     const fields = Object.fromEntries(new FormData(e.currentTarget));
     await run(async () => {
       if (kind === 'documents') selectDocs(checked);
       if (kind === 'plugin')
-        onPlugin({ connection_id: option.connection_id, operation: option.operation, input: fields.input || '' });
+        onPlugin({ agent_id:option.agent_id, connection_id: option.connection_id, operation: option.operation, input: fields.input || '' });
       if (kind === 'memory') {
         await tool('update_agent_memory', { agent_id: id, ...note });
         toast('Memory saved for ' + agent.name);
@@ -247,6 +246,10 @@ export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPl
         )}
         {kind === 'plugin' && (
           <>
+            {direct ? <>
+              <p>Use Agent work to read from an approved account, schedule a briefing or review an email before sending. Your private admin chat stays separate.</p>
+              <Link className="gc-record" to="/dashboard/ai/workspace?plugins=1">Open Agent work</Link>
+            </> : !reads?.length ? <p>No apps are available for this chat. Connect an account and grant access to an included specialist.</p> : <>
             <p>Permit one read for this request. The result becomes context for the reply.</p>
             <select
               className="input"
@@ -256,7 +259,7 @@ export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPl
               onChange={(e) => choose(e.target.value)}
             >
               <option value="">Choose account</option>
-              {list?.map((x) => (
+              {reads.map((x) => (
                 <option key={x.connection_id} value={x.connection_id}>
                   {x.provider} · {x.label}
                 </option>
@@ -273,7 +276,8 @@ export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPl
                 required
               />
             )}
-            <Link to="/dashboard/ai/plugins">Manage integration access →</Link>
+            </>}
+            <Link to="/dashboard/ai/plugins">Connect or manage apps →</Link>
           </>
         )}
         {resource && !list && !error && <p>Loading…</p>}
@@ -381,7 +385,7 @@ export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPl
           <button type="button" onClick={close}>
             Cancel
           </button>
-          <button className="btn btn-green" type="submit" disabled={!ready}>
+          {(kind !== 'plugin' || !!reads?.length) && <button className="btn btn-green" type="submit" disabled={!ready}>
             {working ? (
               'Working…'
             ) : (
@@ -390,7 +394,7 @@ export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPl
                 {action}
               </>
             )}
-          </button>
+          </button>}
         </footer>
       </form>
     </dialog>

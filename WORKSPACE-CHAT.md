@@ -1,5 +1,30 @@
 # Customer AI Workspace
 
+## Private chat, agent work and media
+
+Members enter the Workspace. Super Admin sign-in opens `/admin/ghost-ai` with a personal greeting and a private assistant. The admin command centre remains at `/admin`. Both chats share the composer, business prompts, voice notes and history controls. The admin assistant uses its own 20-request daily allowance and retrieves recent messages from the signed-in administrator's thread. It receives the owner's business profile when memory is enabled and excerpts from explicitly attached documents. Earlier browser-only admin messages cannot be recovered.
+
+Select **Agent work** to use the Workspace queue and published specialists. **Plugins** links to connected apps and offers one granted read per request. The server checks the account, specialist, plan and operation before executing it. Separate approval is still required for email. The private assistant cannot perform actions on admin accounts.
+
+### Files and voice
+
+- **Files** opens the indexed document library. **Media** stores JPEG, PNG, WebP, MP4, WebM, M4A and OGG files. One media file can accompany a message within the plan attachment count. Documents and media share file and storage limits. Each file is limited to 5 MiB.
+- **Voice note** requests microphone permission only when recording starts. Stop within two minutes, review the recording and add a transcript or description. Browser dictation is optional and may use the browser vendor's speech service. A recording can be discarded before upload. Vercel allows the microphone on the site's own origin. Camera access remains disabled.
+- Media is saved when uploaded. Removing a chip or deleting a conversation leaves the file in the owner's library. Delete it from **Media** to remove the stored original and preview. A written transcript or prior answer remains in any conversation where it was sent.
+- Supported visual models receive a bounded JPEG preview on send, with three sampled frames for videos. This excludes sound. For text-only models describe the file in the message. Media uploaded without a preview must be uploaded again on a compatible model for visual analysis.
+
+### Storage and endpoints
+
+`server/src/db/chat.sql` creates the RLS-enabled `studio_admin_threads`, `studio_admin_turns` and `studio_chat_media` tables. Apply the migration before the new UI. No new environment variables are needed.
+
+| Path | Operations |
+| --- | --- |
+| `/api/admin/studio/assistant` | GET private assistant availability and usage. POST a message with optional conversation and attachment IDs. |
+| `/api/admin/studio/assistant/threads` | GET paginated search. GET, PATCH or DELETE a specific thread by ID. |
+| `/api/member/studio/chat/media` | GET the owner's library or POST a validated file. GET or DELETE an individual item by ID. |
+
+The implementation is in `server/src/routes/admin-chat.js`, `server/src/services/chat-media.js`, `client/src/pages/member/ChatMedia.jsx` and the shared chat components below. `server/test/admin-chat-browser.js` uses a synthetic microphone and locally generated clips.
+
 Customers enter `/dashboard/ai/workspace` after registration or sign-in. Course onboarding stays optional. OAuth authorization retains its return path. The member chooses a Workspace plan in Plans & usage. An active paid or authorized promotional term provisions included published specialists and the customer's private Brain. Empty plans cannot be purchased. Trials retain the existing zero-credit policy.
 
 ## Architecture
@@ -71,7 +96,9 @@ The isolated PostgreSQL tests substitute inference, payments, OAuth services and
 
 | Check | Local result |
 | --- | --- |
-| Production client build | Passed with 1,909 modules. |
+| Production client build | Passed with 1,910 modules. |
+| Admin chat and attachments | Passed personalized greeting, plugin entry, business prompt, recording with a synthetic microphone, private playback, image and video upload, history and reload. |
+| Media and permissions | Passed cross-account denial, file validation, deletion, plan restrictions, granted account filtering and simulated provider image payload checks. |
 | Server test command | 165 integration checks passed with zero failures. The document, Brain and platform suites also passed, including the paid buyer journey and migration replay. |
 | Native chat and stream tests | Passed for evidence checks, denied and missing tools, failure metering, interrupted and cancelled streams, Unicode fragments, branding and private data. |
 | Browser checks | Chat passed at 390, 820 and 1,380 pixels. Checks included history reload, a test clipboard, editing and cancelling, regeneration with the original retained, file upload, draft review and cancellation. Admin setup, plan controls, staff restrictions and scheduled video passed. |

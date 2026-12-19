@@ -1,4 +1,5 @@
 import workspaceChat from './workspace-chat.js';
+import adminChat from './admin-chat.js';
 import { startProject, decideProject } from '../services/projects.js';
 import { workforce } from '../services/workforce.js';
 import { brand, tierFor } from '../services/intelligence.js';
@@ -14,8 +15,6 @@ import {
   testModel,
   modelCredentials,
   enabledProviders,
-  selectUsableNativeModel,
-  invokeStudioModel,
 } from '../services/ai-provider.js';
 import {
   mcpAgents,
@@ -53,30 +52,7 @@ for (const router of [studio, adminStudio])
     next();
   });
 studio.use('/chat',workspaceChat);
-adminStudio.post('/assistant', ah(async (req, res) => {
-  if (req.user.role !== 'super_admin') throw forbidden();
-  const { message, history } = parse(z.object({
-    message: z.string().trim().min(1).max(3000),
-    history: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(3000) }).strict()).max(10).default([]),
-  }).strict(), req.body);
-  const configuredModels = await rows(`${nativeModels} AND m.enabled ORDER BY CASE t.code WHEN 'basic' THEN 0 WHEN 'pro' THEN 1 ELSE 2 END,m.priority`);
-  const model = selectUsableNativeModel(configuredModels, await enabledProviders());
-  if (!model) throw forbidden('Chat is temporarily unavailable. Please try again later.');
-  const usage = await withTransaction(async (client) => {
-    await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
-    const { rows: [usage] } = await client.query(`INSERT INTO studio_admin_chat_usage(user_id,usage_date,requests)
-      VALUES($1,current_date,1) ON CONFLICT(user_id,usage_date) DO UPDATE SET requests=studio_admin_chat_usage.requests+1
-      RETURNING requests`, [req.user.id]);
-    if (Number(usage.requests) > 20) throw forbidden('Your free Admin Assistant limit is 20 messages per day. Try again tomorrow.');
-    return usage.requests;
-  });
-  const system = `You are the private Ghost Offers Studio chatbot. Speak naturally and help with general questions, writing, explanations, planning and problem solving. Also help the Super Admin understand the Ghost Offers Studio dashboard in plain language. You cannot see or change live account settings, access customer data, send messages, or perform external actions; explain when the admin needs to take an action. Never request passwords, API keys or tokens. Platform guide: Admin People manages accounts and memberships; Subscription Management contains existing customer billing controls; AI Model Management configures the model used by this chatbot; Business Brain Management administers the knowledge system; Plugin Management configures external account connections; MCP Management handles approved external AI clients; Admin Training manages learning resources; Admin Website manages public site content. Keep replies clear and concise.`;
-  const prompt = [...history, { role: 'user', content: message }].map((turn) => `${turn.role === 'user' ? 'Admin' : 'Assistant'}: ${turn.content}`).join('\n\n');
-  if (prompt.length > 9000) throw badRequest('Shorten the conversation and try again.');
-  const answer = await invokeStudioModel(model, system, prompt, { id: null, user_id: req.user.id, reserveCredits: false }, 900);
-  await audit(req, 'studio.admin_assistant_message', 'studio_admin_chat', null, { requests_today: usage });
-  res.json({ reply: answer.text, remaining_today: Math.max(0, 20 - Number(usage)) });
-}));
+adminStudio.use('/assistant', adminChat);
 function post(router, path, schema, fn) {
   router.post(
     path,

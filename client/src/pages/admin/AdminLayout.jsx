@@ -133,8 +133,10 @@ export default function AdminLayout() {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const [navQuery, setNavQuery] = useState('');
-  const [collapsed, setCollapsed] = useState(false);
   const location = useLocation();
+  const chat = location.pathname === '/admin/ghost-ai' && !new URLSearchParams(location.search).has('view');
+  const [collapsed, setCollapsed] = useState(chat);
+  useEffect(() => { setCollapsed(chat); }, [chat]);
   useEffect(() => setOpen(false), [location.pathname, location.search]);
   const q = navQuery.trim().toLowerCase();
   const visibleGroups = GROUPS.map(([group, links]) => [
@@ -152,7 +154,9 @@ export default function AdminLayout() {
       <p className={`mx-4 mb-3 rounded-lg bg-white/5 px-3 py-2 text-xs font-bold uppercase tracking-widest text-gold-300 ${collapsed ? 'text-center lg:mx-2' : ''}`} title={collapsed ? 'Super Admin' : undefined}>
         Super Admin
       </p>
-      <label className={`mx-4 mb-4 flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-slate-300 focus-within:border-emerald-400 ${collapsed ? 'lg:mx-2 lg:justify-center lg:px-2' : ''}`}>
+      {collapsed && <button className="mx-auto mb-3 hidden p-2 text-slate-300 lg:block" aria-label="Search admin pages"
+        onClick={() => {setCollapsed(false);requestAnimationFrame(()=>document.querySelector('input[aria-label="Find an admin page"]')?.focus());}}><Search size={18}/></button>}
+      <label className={`mx-4 mb-4 flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-slate-300 focus-within:border-emerald-400 ${collapsed ? 'lg:hidden' : ''}`}>
         <Search className="h-4 w-4 shrink-0" />
         <input
           type="search"
@@ -192,17 +196,21 @@ export default function AdminLayout() {
           href="/?preview=1"
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-gold-300 hover:bg-white/10"
+          title="Preview website" aria-label="Preview website"
+          className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-gold-300 hover:bg-white/10 ${collapsed ? 'lg:justify-center' : ''}`}
         >
-          <Eye className="h-4 w-4" /> Preview website
+          <Eye className="h-4 w-4" /><span className={collapsed ? 'lg:hidden' : ''}>Preview website</span>
         </a>
-        <InstallApp className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-white/10" />
-        <p className="truncate px-3 text-xs text-slate-500">{user.email}</p>
+        <div className={collapsed ? 'lg:hidden' : ''}>
+          <InstallApp className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-white/10" />
+          <p className="truncate px-3 text-xs text-slate-500">{user.email}</p>
+        </div>
         <button
           onClick={logout}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-white/10"
+          title="Log out" aria-label="Log out"
+          className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-white/10 ${collapsed ? 'lg:justify-center' : ''}`}
         >
-          <LogOut className="h-4 w-4" /> Log out
+          <LogOut className="h-4 w-4" /><span className={collapsed ? 'lg:hidden' : ''}>Log out</span>
         </button>
       </div>
     </nav>
@@ -239,7 +247,7 @@ export default function AdminLayout() {
             <Eye className="h-5 w-5 text-slate-700" />
           </a>
         </header>
-        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
+        <main className={chat ? 'w-full px-3 py-3 sm:px-4 lg:py-4' : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8'}>
           <Suspense fallback={<PageLoader />}>
             <div key={location.pathname} className="animate-page">
               {[

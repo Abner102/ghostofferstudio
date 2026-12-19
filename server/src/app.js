@@ -80,6 +80,7 @@ export function createApp() {
   app.post('/api/admin/ghost-ai/brain/setup/approve-batch',uploadLimit,requireAuth,requireSuperAdmin,uploadBody);
   app.post('/api/admin/ghost-ai/brain/versions/:id/edit',uploadLimit,requireAuth,requireSuperAdmin,uploadBody);
   app.post('/api/member/brain/tools/upload_business_document',uploadLimit,requireAuth,uploadBody);
+  app.post('/api/member/studio/chat/media',uploadLimit,requireAuth,uploadBody);
   app.post(['/mcp','/api/mcp/openai','/api/mcp/claude','/api/mcp/client'],uploadBody);
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '10kb' }));

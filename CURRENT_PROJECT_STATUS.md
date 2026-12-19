@@ -1,5 +1,9 @@
 # CURRENT_PROJECT_STATUS.md - Development Status Report
 
+## Personal chat and private media
+
+Super Admin sign-in opens AI Chat. The private assistant now saves searchable, account-scoped threads. Agent work opens the specialist Workspace. The shared interface includes a personalized welcome, business prompts, plugin access, voice recording and a private media library. See [media formats and model limits](WORKSPACE-CHAT.md#files-and-voice).
+
 ## Customer AI Workspace
 
 Registration and sign-in open the private chat. An active plan provisions the published specialists and selects the model tier. The API checks each new turn against the current pass. A conversation can span several specialists. Optional onboarding and consented profile learning share the customer's Business Brain. History and knowledge survive pass expiry.

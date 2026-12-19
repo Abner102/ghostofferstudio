@@ -21,6 +21,17 @@ export async function brain(userId) {
   return rows[0] || { profile: {}, memory_enabled: true, allow_support: false };
 }
 
+export async function checkFileStorage(client, userId, plan, bytes) {
+  const { rows: [stats] } = await client.query(
+    `SELECT count(*)::int AS n,coalesce(sum(bytes),0) AS used FROM (
+      SELECT octet_length(body) AS bytes FROM ai_documents WHERE user_id=$1
+      UNION ALL SELECT octet_length(body)+coalesce(octet_length(preview),0) FROM studio_chat_media WHERE user_id=$1
+    ) files`, [userId]);
+  const options = plan?.plan.options || {};
+  if (stats.n >= (options.file_limit ?? 100) || Number(stats.used) + bytes > (options.storage ?? 50) * 1048576)
+    throw badRequest('Business Brain file or storage limit reached.');
+}
+
 export async function queueDocument(userId, { name, data },transaction=withTransaction) {
   validatePath(name);
   const body = decode(data);
@@ -28,16 +39,8 @@ export async function queueDocument(userId, { name, data },transaction=withTrans
     throw badRequest('Choose TXT, Markdown, CSV, JSON, PDF, DOCX or XLSX.');
   return transaction(async (client) => {
     await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [userId]);
-    const {
-      rows: [stats],
-    } = await client.query(
-      'SELECT count(*)::int AS n,coalesce(sum(octet_length(body)),0) AS used FROM ai_documents WHERE user_id=$1',
-      [userId],
-    );
     const plan=await passFor(userId,'workspace',client)||await passFor(userId,'mcp',client);
-    const mb=plan?.plan.options?.storage??50;
-    if(stats.n >= (plan?.plan.options?.file_limit ?? 100) || stats.used+body.length>mb*1048576)
-      throw badRequest('Business Brain file or storage limit reached.');
+    await checkFileStorage(client, userId, plan, body.length);
     return (
       await client.query('INSERT INTO ai_documents(user_id,name,body) VALUES($1,$2,$3) RETURNING id,name,status', [
         userId,

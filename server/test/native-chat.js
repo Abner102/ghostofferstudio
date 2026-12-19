@@ -36,9 +36,24 @@ try {
     await assert.rejects(probe(invoke), /Unapproved tool/);
     assert.equal(calls.at(-1).input, 15);
     assert.equal(calls.length, 3);
+    globalThis.fetch = async (_, init) => {
+      const {messages} = JSON.parse(init.body);
+      const [image, text] = messages.find(m => m.role === 'user').content;
+      assert.equal(text.text, 'Describe the selected frame');
+      if (provider === 'anthropic') {
+        assert.equal(image.type,'image');
+        assert.equal(image.source.media_type,'image/jpeg');
+        assert.equal(image.source.data,'fixture');
+      } else assert.equal(image.image_url.url,'data:image/jpeg;base64,fixture');
+      return Response.json({usage,content:[{type:'text',text:'OK'}],choices:[{message:{content:'OK'}}]});
+    };
+    const imageReply = await chat(settings,'System','Describe the selected frame',500,5000,null,
+      async () => async usage => calls.push(usage),null,'fixture');
+    assert.equal(imageReply.text,'OK');
+    assert.equal(calls.at(-1).success,true);
   }
   console.log(
-    'PASS citation evidence, numerical conflicts, HTTP errors, missing tool call, denied tool, failed-call metering',
+    'PASS citation evidence, numerical conflicts, HTTP errors, missing tool call, denied tool, failed-call metering, visual inputs',
   );
 } finally {
   globalThis.fetch = original;

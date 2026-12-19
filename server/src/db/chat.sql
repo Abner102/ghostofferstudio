@@ -50,3 +50,35 @@ BEGIN
                         AND e.conversation_id=c.id AND e.source<>'website');
   END IF;
 END $chat$;
+
+-- Private originals stay in the owner's library. Providers can only receive
+-- a small JPEG preview selected for a particular turn.
+CREATE TABLE IF NOT EXISTS studio_chat_media (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name text NOT NULL, mime text NOT NULL, body bytea NOT NULL, preview bytea,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (octet_length(body) BETWEEN 1 AND 5242880),
+  CHECK (octet_length(preview) <= 196608)
+);
+ALTER TABLE studio_chat_media ENABLE ROW LEVEL SECURITY;
+CREATE INDEX IF NOT EXISTS chat_media_owner ON studio_chat_media(user_id,created_at DESC);
+
+-- Direct Super Admin messages have no customer agent or subscription.
+CREATE TABLE IF NOT EXISTS studio_admin_threads (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title text NOT NULL, archived_at timestamptz,
+  updated_at timestamptz NOT NULL DEFAULT now(), UNIQUE(user_id,id)
+);
+CREATE TABLE IF NOT EXISTS studio_admin_turns (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL, conversation_id uuid NOT NULL,
+  message text NOT NULL, reply text NOT NULL, documents jsonb NOT NULL DEFAULT '[]',
+  media uuid, created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY(user_id,conversation_id) REFERENCES studio_admin_threads(user_id,id) ON DELETE CASCADE
+);
+ALTER TABLE studio_admin_threads ENABLE ROW LEVEL SECURITY;
+ALTER TABLE studio_admin_turns ENABLE ROW LEVEL SECURITY;
+CREATE INDEX IF NOT EXISTS admin_recent ON studio_admin_threads(user_id,updated_at DESC);
+CREATE INDEX IF NOT EXISTS admin_turn_history ON studio_admin_turns(user_id,conversation_id,created_at DESC);

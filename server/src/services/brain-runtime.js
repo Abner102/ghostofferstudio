@@ -42,7 +42,7 @@ export async function runBrain(job, agent, answers) {
   const { task, parameters, context, chat } = job.request_data;
   const { user_id: userId, agent_id: agentId, conversation_id: id } = job;
   const { workflow: matched, guidance } = await resources(job.version_id, task);
-  const workflow = job.request_data.projectId || chat?.onboarding || chat?.plugin || chat?.documents?.length ? null : matched;
+  const workflow = job.request_data.projectId || chat?.onboarding || chat?.plugin || chat?.media || chat?.documents?.length ? null : matched;
   const tools = !job.request_data.useBrain
     ? []
     : workflow?.steps || ['search_business_knowledge', 'read_memory', 'read_history'];
