@@ -34,12 +34,12 @@ export function AuthProvider({ children }) {
       return null;
     }
     try {
-      const { user: u } = await api('/auth/me');
+      const { user: u } = await api('/auth/me', { signal: AbortSignal.timeout(10000) });
       setUser(u);
       return u;
     } catch (err) {
       // A rejected token signs the person out; a network problem keeps the saved session on screen.
-      if (err?.status !== 0 || !cachedUser()) setUser(null);
+      if ((err?.status !== 0 && err?.name !== 'AbortError') || !cachedUser()) setUser(null);
       return null;
     } finally {
       setLoading(false);

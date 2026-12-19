@@ -38,6 +38,8 @@
       @keyframes splash-ring { 0% { transform: scale(.9); opacity: .9 } 100% { transform: scale(1.25); opacity: 0 } }
       @keyframes splash-bar { 0% { transform: translateX(-110%) } 100% { transform: translateX(260%) } }
       @media (prefers-reduced-motion: reduce) { #splash * { animation: none !important; } }
+      #splash.recovery { gap: 12px; padding: 24px; color: #fff; text-align: center; }
+      #splash.recovery button { margin-top: 8px; border: 0; border-radius: 10px; background: #e3b341; padding: 10px 18px; color: #0b1530; font: inherit; font-weight: 700; cursor: pointer; }
     </style>
   </head>
   <body>
@@ -47,6 +49,21 @@
       <div class="bar"></div>
     </div>
     <div id="root"></div>
+    <script>
+      // This fallback runs even if React or its JavaScript bundle never starts.
+      window.setTimeout(() => {
+        const splash = document.getElementById('splash');
+        if (!splash || splash.classList.contains('hide')) return;
+        const root = document.getElementById('root');
+        if (root && root.hasChildNodes()) {
+          splash.classList.add('hide');
+          window.setTimeout(() => splash.remove(), 500);
+          return;
+        }
+        splash.classList.add('recovery');
+        splash.innerHTML = '<strong>Ghost Offers Studio did not finish loading.</strong><span>Check your connection, then reload the page.</span><button type="button" onclick="window.location.reload()">Reload page</button>';
+      }, 12000);
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

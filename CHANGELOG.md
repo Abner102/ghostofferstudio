@@ -1,5 +1,10 @@
 # CHANGELOG.md - Development Milestones and Changes
 
+## Startup loading fallback
+
+- Added a pre-React recovery message and reload action when the app bundle does not mount.
+- Bounded initial session validation so an unresponsive auth request cannot hold the startup screen forever.
+
 ## Chat-first Super Admin AI
 
 - Replaced the Super Admin agent-management page with a plain chatbot for general questions, platform guidance, writing, and task planning.

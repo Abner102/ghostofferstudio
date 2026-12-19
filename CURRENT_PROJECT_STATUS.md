@@ -1,5 +1,9 @@
 # CURRENT_PROJECT_STATUS.md - Development Status Report
 
+## Startup loading fallback
+
+The startup splash now has a pre-React timeout fallback, so a missing or failed app bundle produces a clear reload prompt instead of an endless splash. Session validation is also time-bounded; a slow auth request no longer blocks page startup indefinitely.
+
 ## Chat-first Super Admin AI
 
 The Super Admin AI page and `/dashboard/ai/workspace` now open the same direct chatbot with natural language prompts, Markdown replies, suggested starters, and a new-chat control. The Super Admin workspace route skips the agent and plan data load, and chat model selection uses an enabled configured model directly without requiring agent subscriptions or plan assignment. Agent editing, folder management, publishing, pricing shortcuts, and advanced version screens have been removed from the visible AI page. Existing customer agent, plan, payment, Brain, and MCP data remain intact. The chat is limited to 20 messages per day and model calls are attributed to the Super Admin.
