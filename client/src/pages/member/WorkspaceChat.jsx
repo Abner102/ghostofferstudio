@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
 import { useToast } from '../../components/ui';
 import { root, post, ChatTools } from './ChatTools';
 import './workspace-chat.css';
@@ -184,6 +185,7 @@ function recommend(task, pool, limit) {
     .map((x) => x.a);
 }
 export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
+  const { user } = useAuth();
   const { roster, remaining, rules, extra, active } = data.workforce;
   const plan = data.passes.find((p) => p.active && p.kind === 'workspace');
   const agents = plan ? roster.filter((a) => a.enabled) : [];
@@ -679,7 +681,7 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
                       ))}
                     </div>
                   )}
-                  {routeMessage && <p className="gc-route-message" role="status">{routeMessage}</p>}
+                  {routeMessage && <div className="gc-route-message" role="status"><p>{routeMessage}</p>{user?.role === 'super_admin' && <p className="mt-2">Admin setup: <Link to="/admin/ghost-ai?view=brain">publish an agent</Link> · <Link to="/admin/studio">assign it to a plan</Link> · <Link to="/admin/models">check model readiness</Link></p>}</div>}
                   {agent && plan && (
                     <div className="gc-row">
                       <Button icon={Mail} label="Draft an email" caption="Draft an email" onClick={() => prompt('Draft an email about ')} />
@@ -975,7 +977,7 @@ export default function WorkspaceChat({ data, agent, chooseAgent, load }) {
             )}
             {canWrite && !data.assigned?.ready && (
               <p className="gc-notice" role="status">
-                Ghost Intelligence setup is incomplete. Contact support for AI replies.
+                Ghost Intelligence has no ready model assigned. {user?.role === 'super_admin' ? <><Link to="/admin/models">Check model readiness</Link>; server provider credentials must be configured in the deployment.</> : 'Ask your workspace administrator to finish model setup.'}
               </p>
             )}
             {canWrite && (

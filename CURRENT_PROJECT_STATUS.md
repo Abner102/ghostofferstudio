@@ -4,6 +4,10 @@
 
 The member and admin navigation now use a consistent light workspace shell with collapsible desktop sidebars, simpler active states, and no nested customer navigation scroll area. Shared buttons, cards, inputs, page headings, and the Plans & usage page use the updated visual system. Plans & usage now gives Super Admins a direct one-day simulated plan control so they can try assigned customer entitlements from the account screen; the control records no payment or revenue, and the normal admin subscription controls remain available. Super Admin identity is labeled correctly in the member sidebar instead of showing a Free tier badge.
 
+## Super Admin chat readiness
+
+Super Admin Workspace access now activates published specialists even when an agent still has a legacy setup questionnaire; onboarding in the AI Workspace remains available. The default Super Admin workspace can use the highest-priority ready configured model tier when its preferred tier is unavailable, while simulated customer plans continue to use their exact assigned tier. Workspace setup errors now link Super Admins directly to agent publishing, plan assignment, and model readiness pages. A real response still requires at least one published specialist and a server-side provider credential configured for an enabled model.
+
 ## Customer AI Workspace
 
 The workspace now opens to a welcome screen with entitled specialist suggestions and a central composer. Customers do not need to select an agent before a request: server-side routing compares the request with authorized agents' pinned setup instructions, while plan checkout provisions all specialists included in the package automatically. Recent conversations are searched across those agents; unclear requests prompt for clarification, and unavailable capabilities produce a plan-access explanation.

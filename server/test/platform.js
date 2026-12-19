@@ -129,10 +129,24 @@ export async function testPlatform({ base, query, call, admin, alice, bob, agent
     const basic = models.find((m) => m.code === 'basic');
     await owner('models/tier-assignments/pro', { modelId: basic.id }, 400, 'PUT');
     await owner('models/tier-assignments/basic', { modelId: basic.id }, 200, 'PUT');
+    const premium = models.find((m) => m.code === 'premium');
+    const premiumWasEnabled = premium.enabled;
+    await query('UPDATE studio_models SET enabled=false WHERE id=$1', [premium.id]);
+    let fallbackAdminStudio;
+    try { fallbackAdminStudio = await call(admin.token, '/api/member/studio'); }
+    finally { await query('UPDATE studio_models SET enabled=$2 WHERE id=$1', [premium.id, premiumWasEnabled]); }
+    assert.equal(fallbackAdminStudio.assigned.label, 'Ghost Intelligence Advanced');
+    assert.equal(fallbackAdminStudio.assigned.ready, true);
+    const { rows: [previousQuestionnaire] } = await query('SELECT id,status,published_at FROM ai_agent_questionnaires WHERE agent_id=$1', [agent_id]);
+    await query(`INSERT INTO ai_agent_questionnaires(agent_id,title,status,published_at)
+      VALUES($1,'Published customer questionnaire','published',now())
+      ON CONFLICT(agent_id) DO UPDATE SET status='published',published_at=now()`, [agent_id]);
     const adminStudio = await call(admin.token, '/api/member/studio');
     assert.equal(adminStudio.adminWorkspace, true);
     assert.ok(adminStudio.passes.some((p) => p.admin_access && p.active));
     assert.ok(adminStudio.workforce.roster.some((a) => a.id === agent_id && a.enabled));
+    if (previousQuestionnaire) await query('UPDATE ai_agent_questionnaires SET status=$2,published_at=$3 WHERE id=$1', [previousQuestionnaire.id, previousQuestionnaire.status, previousQuestionnaire.published_at]);
+    else await query('DELETE FROM ai_agent_questionnaires WHERE agent_id=$1', [agent_id]);
     assert.equal((await query("SELECT count(*) n FROM studio_passes WHERE user_id=$1 AND kind='workspace'", [admin.id])).rows[0].n, 0);
     const adminJob = await call(admin.token, '/api/member/studio/chat/send', {
       agent: agent_id, task: 'Write a Super Admin workspace test', request_key: randomUUID(),

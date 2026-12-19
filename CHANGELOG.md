@@ -7,6 +7,13 @@
 - Simplified the Plans & usage screen and added direct Super Admin controls to start or end a one-day simulated Workspace plan, using existing backend endpoints without payment or revenue records.
 - Corrected the Super Admin account badge so it no longer appears as a Free membership.
 
+## Super Admin Workspace chat readiness
+
+- Reactivate existing Super Admin agent access and bypass legacy form gating for published specialists, so the Workspace onboarding conversation can run.
+- Let the default Super Admin workspace fall back to another configured and enabled native model tier when its preferred tier has no ready route; simulated customer plans still use the exact tier being tested.
+- Add direct admin links from workspace readiness messages to agent publishing, plan assignment, and model readiness.
+- Add regression coverage for a published legacy questionnaire not blocking Super Admin specialist access.
+
 ## Agent setup batch imports and Super Admin plan testing
 
 - Added ZIP batch analysis for one Markdown setup per agent, skipping byte-identical duplicate files and reviewing each generated agent before saving.

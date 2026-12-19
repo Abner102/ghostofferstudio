@@ -68,7 +68,15 @@ export const nativeModels = `SELECT m.*,t.code FROM studio_tier_models t JOIN st
 export async function workspaceModel(pass) {
   const code = tierFor(pass?.plan);
   if (!code) return null;
-  return (await query(nativeModels + ' AND t.code=$1', [code])).rows[0] || null;
+  const preferred = (await query(nativeModels + ' AND t.code=$1', [code])).rows[0] || null;
+  if (!pass?.is_admin_access) return preferred;
+  const providers = await enabledProviders();
+  if (preferred?.enabled && providers.includes(preferred.provider) && modelCredentials(preferred)) return preferred;
+  const models = await query(
+    `${nativeModels} AND m.enabled ORDER BY CASE t.code WHEN $1 THEN 0 WHEN 'premium' THEN 1 WHEN 'pro' THEN 2 ELSE 3 END`,
+    [code],
+  );
+  return models.rows.find((model) => providers.includes(model.provider) && modelCredentials(model)) || preferred;
 }
 
 async function claimModel(model, job, maxCost) {

@@ -25,9 +25,10 @@ export async function provisionSuperAdminAgents(user, client = db) {
   if (!rowCount) return false;
   await client.query(`INSERT INTO ai_agent_subscriptions
     (user_id,agent_id,status,execution_status,billing_period,provider,price_minor,currency,plan_assignment,workspace_admin_access,current_period_start)
-    SELECT $1,a.id,'active',CASE WHEN EXISTS(SELECT FROM ai_agent_questionnaires q WHERE q.agent_id=a.id AND q.status='published')
-      THEN 'needs_setup' ELSE 'active' END,'one_time','admin',0,a.currency,false,true,now()
-    FROM ai_agents a WHERE a.status='published' ON CONFLICT(user_id,agent_id) DO NOTHING`, [user]);
+    SELECT $1,a.id,'active','active','one_time','admin',0,a.currency,false,true,now()
+    FROM ai_agents a WHERE a.status='published'
+    ON CONFLICT(user_id,agent_id) DO UPDATE SET status='active',execution_status='active',workspace_admin_access=true
+      WHERE ai_agent_subscriptions.workspace_admin_access`, [user]);
   return true;
 }
 export async function passFor(user, kind, client = db, lock = false) {
