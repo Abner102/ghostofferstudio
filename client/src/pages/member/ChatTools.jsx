@@ -17,7 +17,7 @@ const heading = {
   rename: 'Rename conversation',
   delete: 'Delete conversation',
 };
-export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPlugin, task, mutate, limit = 3, reads, direct }) {
+export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPlugin, task, mutate, limit = 3, reads, direct, free }) {
   const dialog = useRef(null);
   const { kind, turn } = panel;
   const [error, fail] = useState(''),
@@ -246,7 +246,7 @@ export function ChatTools({ panel, close, agent, refresh, selectDocs, docs, onPl
         )}
         {kind === 'plugin' && (
           <>
-            {direct ? <>
+            {free ? <p>Plugins let your agents read information from apps you choose. Open Plugins to connect an account and choose which agents can use it.</p> : direct ? <>
               <p>Use Agent work to read from an approved account, schedule a briefing or review an email before sending. Your private admin chat stays separate.</p>
               <Link className="gc-record" to="/dashboard/ai/workspace?plugins=1">Open Agent work</Link>
             </> : !reads?.length ? <p>No apps are available for this chat. Connect an account and grant access to an included specialist.</p> : <>

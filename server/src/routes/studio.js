@@ -1,5 +1,7 @@
 import workspaceChat from './workspace-chat.js';
-import adminChat from './admin-chat.js';
+import adminChat, { freeChat } from './admin-chat.js';
+import { memberOffer, offerSchema, offerSettings, saveOffer, startTrial } from '../services/member-offer.js';
+import { config } from '../config.js';
 import { startProject, decideProject } from '../services/projects.js';
 import { workforce } from '../services/workforce.js';
 import { brand, tierFor } from '../services/intelligence.js';
@@ -53,6 +55,7 @@ for (const router of [studio, adminStudio])
   });
 studio.use('/chat',workspaceChat);
 adminStudio.use('/assistant', adminChat);
+studio.use('/free', freeChat);
 function post(router, path, schema, fn) {
   router.post(
     path,
@@ -66,19 +69,23 @@ function post(router, path, schema, fn) {
     }),
   );
 }
+post(adminStudio,'/member-offer',offerSchema,saveOffer);
+post(studio,'/trial',z.object({}).strict(),(_,user)=>startTrial(user));
 studio.get(
   '/',
   ah(async (req, res) => {
     const user = req.user.id;
     const superAdminWorkspace = await provisionSuperAdminAgents(user);
     const info = await storefront(user);
+    const offer = await memberOffer(user);
     const remote = await passFor(user, 'mcp');
     const enabled = await enabledProviders();
     const active = await passFor(user, 'workspace');
     const assigned = await workspaceModel(active);
     function publicPlan({ request_cost, storage_cost, tool_cost, backend_model, premium, options = {}, ...plan }) {
       const { intelligence, ...visible } = options;
-      return { ...plan, options: visible, intelligence: brand(tierFor({ ...plan, options, premium })) };
+      const tier = tierFor({ ...plan, options, premium });
+      return { ...plan, options: visible, intelligence: brand(tier,offer.labels), capabilities:offer.descriptions[tier] };
     }
     const defaults = (await rows('SELECT profile FROM ai_brains WHERE user_id=$1', [user]))[0]?.profile || {};
     const agents = await rows(
@@ -113,6 +120,11 @@ studio.get(
       : undefined;
     res.json({
       ...info,
+      offer, endpoint:config.mcp.issuerUrl,
+      previews: (await rows(`SELECT code,kind,name,agent_limit,plugin_limit,execution_limit,request_limit,days,
+        jsonb_build_object('features', options->>'features','intelligence',options->>'intelligence') AS options
+        FROM studio_plans WHERE NOT enabled AND NOT archived AND code IN ('basic','pro','premium','remote','remote-plus')`))
+        .map(p=>publicPlan({...p,enabled:false,agents:[]})),
       paymentRequired: req.user.role === 'super_admin' || await paymentEnforcement(),
       superAdmin: req.user.role === 'super_admin',
       ...(testPlans ? { testPlans } : {}),
@@ -139,7 +151,7 @@ studio.get(
       authorizedAgents: remote ? (await mcpAgents(user, remote)).map((a) => a.agent_id) : [],
       assigned: assigned
         ? {
-            label: brand(assigned.code),
+            label: brand(assigned.code,offer.labels),
             ready: !!(assigned.enabled && enabled.includes(assigned.provider) && modelCredentials(assigned)),
           }
         : null,
@@ -265,6 +277,7 @@ adminStudio.get(
   ah(async (req, res) => {
     const models = await rows(nativeModels + ' ORDER BY m.priority,m.label');
     res.json({
+      memberOffer: await offerSettings(),
       plans: await rows(
         'SELECT p.*,ARRAY(SELECT agent_id FROM studio_plan_agents WHERE code=p.code) AS agents FROM studio_plans p ORDER BY kind,price',
       ),

@@ -63,7 +63,7 @@ export async function workspaceJourney({ call, query, owner, buyer, password, al
   try {
     const upgraded = await member('studio/checkout', { code: 'pro' });
     assert.ok(upgraded.freeAccess);
-    assert.equal((await member('studio')).assigned.label, 'Ghost Intelligence Elite');
+    assert.equal((await member('studio')).assigned.label, 'Narab 3');
     const handoff = await send('Market research for the next launch', { conversation_id });
     assert.equal(handoff.agent_id, specialist);
     const history = await run(handoff);

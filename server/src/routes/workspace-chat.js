@@ -41,8 +41,6 @@ async function active(user, agent, db = { query }) {
 }
 
 async function onboardingState(user, db = { query }) {
-  const pass = await passFor(user, 'workspace', db);
-  if (!pass) throw forbidden('An active Workspace subscription is required.');
   await db.query('INSERT INTO ai_brains(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING', [user]);
   await db.query('INSERT INTO studio_chat_onboarding(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING', [user]);
   const { rows: [state] } = await db.query('SELECT status,step FROM studio_chat_onboarding WHERE user_id=$1', [user]);

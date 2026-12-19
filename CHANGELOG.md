@@ -1,5 +1,12 @@
 # CHANGELOG.md - Development Milestones and Changes
 
+## Free member chat, trial agents and Plans & usage
+
+- Opened private daily chat and business setup to members without a purchase. Added per-user limits, failure recovery and channel isolation.
+- Added one-time trial activation and editable starter agents. Trial tasks use a separate allowance while preserving provider metering.
+- Added a responsive tier comparison, MCP setup and Super Admin controls for free chat, trials and Narab model names. Paid sales settings are unchanged.
+- Added migration replay coverage, allowance and ownership checks, and a browser journey for an unpaid account.
+
 ## Personal chat and private media
 
 - Added a shared chat design with a first-name greeting, business shortcuts, top-bar voice notes and access to connected apps.

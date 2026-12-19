@@ -15,18 +15,24 @@ import ChatWelcome from './ChatWelcome';
 import { pending, useChatStream } from './useChatStream';
 import './workspace-chat.css';
 
-export default function WorkspaceChat({ data, load }) {
+export default function WorkspaceChat({ data, load, free = false, startTrial, starting }) {
   const toast = useToast();
   const { user } = useAuth();
-  const direct = !!data.direct;
-  const historyRoot = direct ? '/admin/studio/assistant/' : root;
+  const direct = !!data.direct || free;
+  const member = user.role === 'member';
+  const offer = data.offer;
+  const workspace = '/dashboard/ai/workspace';
+  const plans = '/dashboard/ai/plans';
+  const historyRoot = free ? '/member/studio/free/' : direct ? '/admin/studio/assistant/' : root;
   const { roster = [], remaining, rules = {}, extra, active } = data.workforce || {};
   const plan = data.passes?.find(p => p.active && p.kind === 'workspace');
-  const agents = plan ? roster.filter(a => a.enabled) : [];
+  const trial = !free && plan?.plan.trial;
+  const tasks = trial ? Math.max(0,plan.plan.execution_limit - plan.executions) : null;
+  const agents = !direct && plan ? roster.filter(a => a.enabled) : [];
   const [params, setParams] = useSearchParams();
   const id = /^[a-f0-9-]{36}$/i.test(params.get('thread')) ? params.get('thread') : null;
   const explicit = params.get('agent');
-  const pick = thread => setParams(thread ? { thread } : {}, { replace: true });
+  const pick = thread => setParams({ ...(free ? {free:'1'} : {}), ...(thread ? {thread} : {}) }, { replace: true });
   const [thread, setThread] = useState(null), [revision, reload] = useState(0), [offset, older] = useState(0);
   const [showHistory, toggleHistory] = useState(!id && window.innerWidth >= 900),
     [info, toggleInfo] = useState(false), [panel, open] = useState(() => params.get('plugins') === '1' ? {kind:'plugin'} : null);
@@ -168,7 +174,7 @@ export default function WorkspaceChat({ data, load }) {
       if (direct) {
         setSending(message);
         try {
-          result = await api('/admin/studio/assistant', { method:'POST', body:{
+          result = await api(historyRoot.slice(0,-1), { method:'POST', body:{
             message, conversation_id:payload.conversation_id, media:payload.media, documents:payload.documents,
           } });
         } finally { setSending(''); load(); }
@@ -189,8 +195,10 @@ export default function WorkspaceChat({ data, load }) {
   function edit(kind, turn) {
     open({ kind, turn, title: current?.title });
   }
-  const composer = !direct && !plan ? (
-    <Link className="gc-notice" to="/dashboard/ai/plans">Choose a Workspace plan to chat →</Link>
+  const composer = free && !offer.remaining ? (
+    <p className="gc-notice">Your free messages refresh at midnight UTC. <Link to={plans}>View your options</Link></p>
+  ) : tasks === 0 || (!direct && !plan) ? (
+    <Link className="gc-notice" to={workspace+'?free=1'}>{tasks === 0 ? 'All trial tasks used' : 'Agent history'} · Continue in free chat →</Link>
   ) : current?.archived_at ? <p className="gc-notice">Restore this conversation to continue.</p>
     : canWrite ? (
       <ChatComposer key={id || 'home'} {...{input, task, write, docs, attach, plugin, connect, agent,
@@ -206,8 +214,9 @@ export default function WorkspaceChat({ data, load }) {
           <Button icon={History} caption={<span>History</span>} label="My conversations" aria-expanded={showHistory}
             onClick={() => { toggleHistory(!showHistory); toggleInfo(false); }} />
           <Button icon={Plus} label="New chat" disabled={busy} onClick={() => change(null)} />
-          <div className="gc-brand">Ghost Intelligence</div>
-          {direct && <Link className="gc-work" to="/dashboard/ai/workspace"><Bot size={18}/><span>Agent work</span></Link>}
+          <div className="gc-brand">{member ? free ? offer.labels.basic : data.assigned?.label || 'Agent history' : 'Ghost Intelligence'}</div>
+          {member && <Link aria-label="Plans & usage" className="gc-work" to={plans}><Sparkles size={16}/><span>Plans &amp; usage</span></Link>}
+          {data.direct && <Link className="gc-work" to="/dashboard/ai/workspace"><Bot size={18}/><span>Agent work</span></Link>}
           {data.adminAccess && <Link className="gc-work" to="/admin/ghost-ai"><LockKeyhole size={17}/><span>Private chat</span></Link>}
           {(direct || (plan && plan.plan.options?.integration_reads !== false)) && <Button icon={Puzzle} label="Plugins" caption={<span>Plugins</span>}
             disabled={doing || !!setup} onClick={()=>edit('plugin')}/>}
@@ -224,7 +233,7 @@ export default function WorkspaceChat({ data, load }) {
               <p>
                 {data.assigned?.label || 'No Workspace plan'} · {plan?.plan.name}
               </p>
-              {!data.adminAccess && <Link to="/dashboard/ai/usage">{Number(data.balance).toLocaleString()} tokens available</Link>}
+              {!data.adminAccess && !trial && <Link to="/dashboard/ai/usage">{Number(data.balance).toLocaleString()} tokens available</Link>}
               {plan && !data.adminAccess && (
                 <p>
                   {plan.executions} of {plan.plan.execution_limit} tasks used
@@ -263,6 +272,10 @@ export default function WorkspaceChat({ data, load }) {
             </aside>
           )}
           <div className="gc-main">
+            {trial && <div className="gc-trial-status">
+              <Link to={plans}>Agent trial · {tasks} tasks left</Link>
+              <Link to={workspace+'?free=1'}>Free chat →</Link>
+            </div>}
             {current?.turns.some(t => t.onboarding) && agent &&
               ['started','learning'].includes(current.onboarding_status) && (
               <div className="gc-onboarding-status">
@@ -295,7 +308,17 @@ export default function WorkspaceChat({ data, load }) {
               }}
             >
               {atHome && !sending ? (
-                <ChatWelcome {...{agents, plan, prompt, startSetup, setup, direct, user}} business={data.business}>{composer}</ChatWelcome>
+                <ChatWelcome {...{agents, plan, prompt, startSetup, setup, direct, user}} business={data.business}>
+                  {composer}
+                  {free && offer.eligible && <div className="gc-trial">
+                    <Bot size={21}/><div><strong>Try {offer.agents.length} {offer.agents.length===1?'agent':'agents'} for {offer.trial_days} days</strong>
+                    <p>{offer.trial_tasks} tasks in total · No card needed</p></div>
+                    <button disabled={starting} onClick={startTrial}>Start free trial</button>
+                  </div>}
+                  {trial && <div className="gc-team">
+                    {agents.map(a=><button key={a.id} aria-pressed={agent?.id===a.id} onClick={()=>setParams(agent?.id===a.id ? {} : {agent:a.id})}><Bot size={16}/>{a.name}</button>)}
+                  </div>}
+                </ChatWelcome>
               ) : atHome ? null : !current ? (
                 <p>{error ? 'Conversation unavailable' : 'Loading conversation…'}</p>
               ) : (
@@ -437,7 +460,12 @@ export default function WorkspaceChat({ data, load }) {
               </button>
             )}
             {!atHome && composer}
-            {direct ? <small className="gc-notice">{data.ready ? data.remaining_today + ' messages left today' : 'AI unavailable · Check AI Model Management'} · <Link to="/dashboard/ai/brain">{data.memoryEnabled ? 'My Business' : 'Memory off'}</Link></small> : canWrite && <small className="gc-notice">
+            {free ? <small className="gc-notice">
+              {!plan && !data.assigned?.ready && 'Chat temporarily unavailable · '}
+              {offer.remaining} of {offer.daily_messages} free messages left today · <Link to={plans}>Plans &amp; usage</Link>
+              {(plan || offer.tried) && <> · <Link to={workspace+(plan ? '' : '?work=1')}>{plan?'Agent work':'Agent history'}</Link></>}
+            </small> : direct ? <small className="gc-notice">{data.ready ? data.remaining_today + ' messages left today' : 'AI unavailable · Check AI Model Management'} · <Link to="/dashboard/ai/brain">{data.memoryEnabled ? 'My Business' : 'Memory off'}</Link></small> : canWrite && <small className="gc-notice">
+              {member && <><Link to={workspace+'?free=1'}>Free chat</Link> · </>}
               {!data.assigned?.ready ? 'AI service unavailable. Contact support.' :
                 <>{remaining > 0 && rules.teamSize > 1 && 'Multi-part requests may use several tasks. '}
                 <Link to="/dashboard/ai/brain">{data.memoryEnabled ? 'Chat can save business facts. Review memory' : 'Memory off · Manage settings'}</Link></>}
@@ -446,7 +474,7 @@ export default function WorkspaceChat({ data, load }) {
         </div>
         {['voice','media'].includes(panel?.kind) ?
           <ChatMedia voice={panel.kind === 'voice'} select={selectMedia} vision={data.vision} write={write} direct={direct} close={()=>open(null)}/>
-          : panel && <ChatTools {...{panel, task, docs, refresh, mutate, direct}} reads={data.reads}
+          : panel && <ChatTools {...{panel, task, docs, refresh, mutate, direct, free}} reads={free ? [] : data.reads}
           agent={panel.turn ? agents.find(a => a.id === panel.turn.agent_id) : agent}
           limit={limit - Number(!!media)} close={() => open(null)} selectDocs={attach} onPlugin={connect} />}
       </section>

@@ -84,6 +84,9 @@ export async function checkBrowser(base, admin, member, email, staff) {
           assert.match(await editor.inputValue(), /PRIVATE_SENTINEL/);
           await page.getByText('Runtime & connections').waitFor();
           await page.goto(base + '/admin/studio');
+          assert.equal(await page.getByLabel('Basic model name').inputValue(),'Narab 1');
+          assert.equal(await page.getByLabel('Free messages per day').inputValue(),'10');
+          assert.match(await page.getByLabel('Claude setup').inputValue(),/Connectors/);
           await page.getByRole('button', { name: 'Save plan', exact: true }).waitFor();
           await page.getByLabel('Choose record').selectOption('basic');
           assert.equal(await page.getByLabel('Maximum active agents before paid add-ons').inputValue(), '2');
@@ -169,7 +172,7 @@ export async function checkBrowser(base, admin, member, email, staff) {
             .first()
             .waitFor();
           for (const [section, marker] of [
-            ['plans', 'Plans & tokens'],
+            ['plans', 'Plans & usage'],
             ['plugins', 'Gmail'],
             ['workspace', 'What can I help you with?'],
             ['agents', 'Your activated AI employees'],

@@ -20,6 +20,6 @@ export function tierFor(plan) {
   // Older Workspace snapshots had one explicit premium entitlement.
   return plan.premium ? 'premium' : plan.code === 'professional' ? 'pro' : 'basic';
 }
-export function brand(code) {
-  return code ? 'Ghost Intelligence ' + tiers[code][3] : null;
+export function brand(code, labels = {}) {
+  return code ? labels[code] || ({basic:'Narab 1',pro:'Narab 2',premium:'Narab 3'})[code] : null;
 }

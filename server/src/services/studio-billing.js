@@ -183,13 +183,16 @@ export async function checkout(user, code, oauth, { period = 'monthly', selected
     if (plan.kind !== 'workspace' || !opt.trial) throw forbidden('No trial available.');
     return withTransaction(async (c) => {
       await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [user.id]);
+      const { rows:[offer] } = await c.query('SELECT trial_tasks,trial_days FROM studio_member_offer WHERE singleton');
+      if (!offer.trial_days || user.role !== 'member') throw forbidden('Trials are unavailable.');
       if ((await c.query("SELECT 1 FROM studio_passes WHERE user_id=$1 AND kind='workspace'", [user.id])).rowCount)
         throw conflict('Trials are for first-time customers.');
       const {
         rows: [pass],
       } = await c.query(
         `INSERT INTO studio_passes(user_id,kind,plan,ends,access_source) VALUES($1,'workspace',$2,now()+interval '1 day'*$3::int,'trial') RETURNING *`,
-        [user.id, { ...plan, trial: true, tokens: 0, price: 0 }, opt.trial],
+        [user.id, { ...plan, trial: true, tokens: 0, price: 0, execution_limit:Math.min(plan.execution_limit,offer.trial_tasks),
+          options:{...opt,include_mcp:false} }, Math.min(opt.trial,offer.trial_days)],
       );
       await provision(c, user.id, pass, provisionedSelection);
       return { trial: true };
@@ -483,16 +486,14 @@ export async function reserve(job, amount, turn = 0) {
     );
     if (!task) throw conflict('Job no longer running.');
     if (task.pass_id == null && task.role === 'super_admin') return;
-    if (
-      task.pass_id &&
-      !(
-        await client.query(
-          `SELECT id FROM studio_passes WHERE user_id=$1 AND id=$2 AND kind='workspace' AND ${currentPass}`,
-          [job.user_id, task.pass_id],
-        )
-      ).rowCount
-    )
-      throw forbidden('Workspace term ended.');
+    if (task.pass_id) {
+      const { rows:[term] } = await client.query(
+        `SELECT access_source FROM studio_passes WHERE user_id=$1 AND id=$2 AND kind='workspace' AND ${currentPass}`,
+        [job.user_id,task.pass_id]);
+      if (!term) throw forbidden('Workspace term ended.');
+      // Trial tasks were counted atomically on enqueue. Never consume paid credits.
+      if (term.access_source === 'trial') return;
+    }
     if ((await balance(job.user_id, client)) < amount)
       throw Object.assign(forbidden(), {
         publicMessage: 'Insufficient Workspace tokens. Top up or shorten this request.',

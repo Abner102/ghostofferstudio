@@ -60,7 +60,7 @@ chatMedia.post('/', ah(async (req, res) => {
     const user = req.user.id;
     await db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [user]);
     const pass = await passFor(user, 'workspace', db);
-    if (!pass || pass.plan.options?.attachments === 0) throw forbidden('Media uploads are unavailable on this plan.');
+    if ((!pass && req.user.role !== 'member') || pass?.plan.options?.attachments === 0) throw forbidden('Media uploads are unavailable on this plan.');
     await checkFileStorage(db, user, pass, body.length + (frame?.length || 0));
     return (await db.query(
       'INSERT INTO studio_chat_media(user_id,name,mime,body,preview) VALUES($1,$2,$3,$4,$5) RETURNING id,name,mime',

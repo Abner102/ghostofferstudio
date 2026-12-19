@@ -86,7 +86,7 @@ const labels = {
   integration_reads: 'Allow connected account reads',
   chat_email: 'Allow reviewed email from chat',
   grace: 'Downgrade grace days',
-  trial: 'First-time trial days (no free credits)',
+  trial: 'Optional plan trial days (limited by free trial settings)',
   priority: 'Priority processing',
   upgrade: 'Allow upgrades',
   downgrade: 'Allow downgrades',
@@ -105,7 +105,7 @@ const labels = {
 };
 const format = (amount, currency) =>
   new Intl.NumberFormat(undefined, { style: 'currency', currency: currency || 'NGN' }).format(Number(amount) / 100);
-function Fields({ form, change, keys, choices = {}, locked = [], names = {} }) {
+function Fields({ form, change, keys, choices = {}, locked = [], names = {}, multiline=false }) {
   return (
     <div className="grid min-w-0 gap-3 text-sm md:grid-cols-2 xl:grid-cols-3">
       {keys.map((k) => {
@@ -134,7 +134,7 @@ function Fields({ form, change, keys, choices = {}, locked = [], names = {} }) {
                   <option key={x}>{x}</option>
                 ))}
               </select>
-            ) : ['instructions_public', 'use_cases', 'features'].includes(k) ? (
+            ) : multiline || ['instructions_public', 'use_cases', 'features', 'mcp_help'].includes(k) ? (
               <textarea {...attr} />
             ) : (
               <input
@@ -166,6 +166,31 @@ function Checks({ list, values, set }) {
       {!list.length && <small>No options configured.</small>}
     </div>
   );
+}
+function MemberOffer({data,act,busy}) {
+  const [form,set]=useState(data.memberOffer);
+  const agents=data.agents.filter(a=>a.status==='published' && a.sales_mode!=='hidden');
+  return <form className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-5" onSubmit={e=>{
+    e.preventDefault();
+    act('member-offer',{...form,trial_agents:form.trial_agents.filter(id=>agents.some(a=>a.id===id))});
+  }}>
+    <h2 className="text-lg font-semibold">Free chat, agent trial &amp; model names</h2>
+    <p className="text-sm text-slate-600">Every member can chat for free. Messages reset at midnight UTC. Each account can start the trial once. Changes to trial limits apply to new trials. Set days to 0 to pause new trials.</p>
+    <Fields form={form} change={set} keys={['daily_messages','trial_days','trial_tasks','trial_plugins']}
+      names={{daily_messages:'Free messages per day',trial_days:'Trial length in days',trial_tasks:'Total tasks per trial',trial_plugins:'Connected accounts per trial'}}/>
+    <h3 className="font-semibold">Included agents</h3>
+    <p className="text-sm text-slate-600">Free chat and starter agents use the Basic model. Edit each agent’s instructions in Agent setup.</p>
+    <Checks list={agents.map(a=>[a.id,a.name])} values={form.trial_agents} set={trial_agents=>set({...form,trial_agents})}/>
+    <Fields form={form.labels} change={labels=>set({...form,labels})} keys={['basic','pro','premium']}
+      names={{basic:'Basic model name',pro:'Pro model name',premium:'Premium model name'}}/>
+    <Fields form={form.descriptions} change={descriptions=>set({...form,descriptions})} keys={['basic','pro','premium']} multiline
+      names={{basic:'Basic capabilities',pro:'Pro capabilities',premium:'Premium capabilities'}}/>
+    <Fields form={form} change={set} keys={['mcp_help']} names={{mcp_help:'MCP introduction'}}/>
+    <Fields form={form.instructions} change={instructions=>set({...form,instructions})} keys={['ChatGPT','Claude','Other']} multiline
+      names={{ChatGPT:'ChatGPT setup',Claude:'Claude setup',Other:'Other MCP apps'}}/>
+    <p className="text-sm text-slate-600">Use the plan editor below to set prices, agent limits and benefits for each Workspace or MCP plan. Sales stay closed until you enable a plan.</p>
+    <button disabled={busy} className={primary}>Save free access and model names</button>
+  </form>;
 }
 function Plan({ data, initial, act, busy }) {
   const [form, set] = useState({
@@ -642,6 +667,7 @@ export default function AdminStudio() {
           <button className="btn btn-green btn-sm" disabled={busy || !data.plans.some((p) => p.kind === 'workspace' && !p.archived)} onClick={() => act('test-subscription', { code: testPlan || data.plans.find((p) => p.kind === 'workspace' && !p.archived)?.code })}>Start simulated subscription</button>
         </div>}
       </section>
+      {tab==='plans' && data.memberOffer && <MemberOffer {...props}/>}
       {['plans', 'credits'].includes(tab) && (
         <>
           {pick(plans, 'Create New Plan')}

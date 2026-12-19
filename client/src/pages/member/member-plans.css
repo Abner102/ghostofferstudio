@@ -1,0 +1,58 @@
+.mp { color:#162e32; container-type:inline-size; }
+.mp header { text-align:center; margin:0 auto 25px; }
+.mp h1,.mp h2,.mp h4 { letter-spacing:-.045em; font-weight:650; line-height:1.2; }
+.mp h1 { font-size:clamp(28px,3.2cqw,38px); }
+.mp h2 { font-size:24px; }
+.mp p,.mp-invite p { margin-top:6px; color:#566d72; line-height:1.55; text-wrap:pretty; }
+.mp nav,.mp-tabs { display:flex; margin:18px auto 0; width:fit-content; max-width:100%; background:#e7ecee; padding:4px; border-radius:32px; font-size:13px; font-weight:600; }
+.mp nav a,.mp-tabs button { border-radius:25px; padding:9px 20px; }
+.mp nav a:first-child,.mp:has(#mcp-plans:target) nav a:last-child,.mp-tabs button[aria-pressed=true] { background:white; box-shadow:0 2px 5px #17363215; }
+.mp:has(#mcp-plans:target) nav a:first-child { background:transparent; box-shadow:none; }
+.mp section { scroll-margin-top:85px; }
+.mp section+section { border-top:1px solid #dbe4e7; padding-top:32px; margin-top:28px; }
+.mp-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,234px),1fr)); gap:14px; margin-top:20px; }
+.mp-card,.mp-setup { min-width:0; background:#fff; border-radius:23px; border:1px solid #d9e1e5; padding:clamp(18px,1.9cqw,28px); box-shadow:0 4px 14px #12324d06; overflow-wrap:anywhere; }
+.mp-name,.mp-links,.mp-invite,.mp-url { display:flex; gap:9px; flex-wrap:wrap; align-items:center; justify-content:space-between; }
+.mp-name { min-height:26px; font-size:16px; font-weight:650; }
+.mp-name span,.mp h2 small { background:#dcf6e9; color:#096948; font-weight:650; font-size:11px; border-radius:16px; letter-spacing:0; padding:5px 10px; vertical-align:middle; }
+.mp-card h4 { font-size:24px; margin-top:20px; }
+.mp-card>p { min-height:64px; font-size:14px; white-space:pre-line; }
+.mp-cost { margin:15px 0; font-weight:600; letter-spacing:-.03em; font-size:21px; }
+.mp-cost small { font-size:13px; color:#607479; letter-spacing:0; font-weight:450; }
+.mp-action,.mp-closed,.mp-links a,.mp-url button { display:flex; align-items:center; justify-content:center; gap:7px; font-size:13px; font-weight:600; }
+.mp-action,.mp-closed { min-height:42px; border-radius:25px; padding:9px 16px; }
+.mp-action { background:#08775e; color:white; }
+.mp-card .mp-action { width:100%; }
+.mp-action:hover { background:#075745; }
+.mp-action:disabled { opacity:.5; }
+.mp-closed { color:#5e7076; background:#f3f6f7; border:1px solid #e4eaeb; }
+.mp ul { display:grid; gap:13px; margin-top:24px; font-size:13px; }
+.mp li { display:flex; gap:10px; }
+.mp li svg { margin-top:2px; flex:none; color:#08775e; }
+.mp-pro { background:linear-gradient(162deg,#f7fffd,#e3f6ef); border-color:#75cbb4; }
+.mp-pro .mp-name svg { color:#08775e; }
+.mp-pro .mp-closed { background:#fff9; border-color:#bbdfd3; }
+.mp-progress { font-size:12px; color:#526864; margin-top:21px; }
+.mp-progress progress { display:block; width:100%; margin-bottom:7px; height:6px; accent-color:#08775e; }
+.mp-progress progress::-webkit-progress-bar { border-radius:8px; background:#e8f0ee; }
+.mp-progress progress::-webkit-progress-value { border-radius:8px; background:#08775e; }
+.mp-invite { padding:20px 24px; border-radius:20px; background:linear-gradient(120deg,#103438,#104f47); color:white; margin:18px 0 0; }
+.mp-invite strong { font-size:18px; letter-spacing:-.025em; }
+.mp-invite p { color:#d6ebe5; margin-top:3px; font-size:13px; }
+.mp-invite .mp-action { color:#10453d; background:white; }
+.mp-invite .mp-action:hover { background:#defbf1; }
+.mp-links { margin:14px 4px; }
+.mp-links a,.mp-link,.mp-setup a,.mp-url button { color:#08775e; font-weight:600; }
+.mp details { margin-top:14px; }
+.mp summary { cursor:pointer; font-weight:600; }
+.mp-setup .mp-tabs { margin:18px 0; }
+.mp-setup ol { list-style:decimal; padding-left:18px; }
+.mp-setup ol li { display:list-item; margin:8px 0; }
+.mp-url { background:#f2f7f6; padding:14px; border-radius:12px; margin:16px 0; }
+@container(min-width:740px) { .mp-remote .mp-card>p { min-height:0; } .mp-remote ul { grid-template-columns:1fr 1fr; } }
+@container(min-width:745px) and (max-width:977px) { .mp-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@container(max-width:499px) {
+  .mp nav a,.mp-tabs button { padding:8px 11px; }
+  .mp-card>p { min-height:0; }
+  .mp-invite .mp-action { width:100%; }
+}

@@ -5,12 +5,14 @@ import { enabledProviders, modelCredentials, workspaceModel } from './ai-provide
 import { brand } from './intelligence.js';
 import { visionEnabled } from './chat-media.js';
 import { plugins } from './studio-plugins.js';
+import { memberOffer } from './member-offer.js';
 
 // Customer chat does not need the storefront, invoices, prompts or account settings.
 export async function chatWorkspace(user) {
   const pass = await passFor(user, 'workspace');
-  const [team, model, enabled, credits, accounts, running, brain] = await Promise.all([
-    workforce(user, pass), workspaceModel(pass), enabledProviders(), balance(user),
+  const [offer,team, model, enabled, credits, accounts, running, brain] = await Promise.all([
+    memberOffer(user),
+    workforce(user, pass), workspaceModel(pass || {plan:{kind:'workspace',code:'basic'}}), enabledProviders(), balance(user),
     query(`SELECT c.id,c.status,c.label,c.provider,ARRAY(SELECT g.agent_id FROM studio_grants g
       JOIN ai_agents a ON a.id=g.agent_id AND c.provider=ANY(a.integrations)
       JOIN studio_plugins p ON p.provider=c.provider AND p.enabled
@@ -40,9 +42,9 @@ export async function chatWorkspace(user) {
     business: brain.rows[0]?.memory_enabled ? brain.rows[0].company : null, vision: visionEnabled(model),
     adminAccess: !!pass?.is_admin_access,
     balance: credits, accounts: accounts.rows, running: running.rows, memoryEnabled: !!brain.rows[0]?.memory_enabled,
-    assigned: model && { label: brand(model.code), ready: !!(model.enabled && enabled.includes(model.provider) && modelCredentials(model)) },
+    offer, assigned: model && { label: brand(model.code,offer.labels), ready: !!(model.enabled && enabled.includes(model.provider) && modelCredentials(model)) },
     workforce: { roster, active: roster.length, extra: team.extra, remaining: team.remaining, rules: { max, teamSize, automations } },
     passes: pass ? [{ id: pass.id, kind: 'workspace', active: true, executions: pass.executions,
-      plan: { name, execution_limit, options: { attachments, integration_reads, chat_email } } }] : [],
+      ends:pass.ends, plan: { name, trial:!!pass.plan.trial, execution_limit, options: { attachments, integration_reads, chat_email } } }] : [],
   };
 }

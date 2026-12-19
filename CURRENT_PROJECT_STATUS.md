@@ -1,5 +1,9 @@
 # CURRENT_PROJECT_STATUS.md - Development Status Report
 
+## Free member access and plan comparison
+
+Ordinary accounts have daily chat on Narab 1 and can activate a one-time specialist trial. Defaults are 10 messages per UTC day, 3 trial days, 10 tasks and 2 connected accounts. Writing assistant and Business planner are editable starter agents. Plans & usage compares Free, Basic, Pro and Premium with MCP options and connection instructions below. Super Admin can edit the offer and plan contents. Closed plans stay closed. See [member access](WORKSPACE-CHAT.md#free-member-chat-and-agent-trial).
+
 ## Personal chat and private media
 
 Super Admin sign-in opens AI Chat. The private assistant now saves searchable, account-scoped threads. Agent work opens the specialist Workspace. The shared interface includes a personalized welcome, business prompts, plugin access, voice recording and a private media library. See [media formats and model limits](WORKSPACE-CHAT.md#files-and-voice).

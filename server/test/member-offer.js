@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+
+export async function memberJourney({user,admin,alice,call,query,runAgentWorkerTick}) {
+  const guest=await user('free-member');
+  const root='/api/member/studio/';
+  const api=(path,...args)=>call(guest.token,root+path,...args);
+  const info=await api('chat');
+  assert.equal(info.offer.remaining,10);
+  assert.equal(info.assigned.label,'Narab 1');
+  assert.equal(info.offer.agents.length,2);
+  const store=await call(guest.token,'/api/member/studio');
+  const basic=store.previews.find(p=>p.code==='basic');
+  assert.equal(basic.intelligence,'Narab 1');
+  assert.equal(basic.capabilities,info.offer.descriptions.basic);
+  assert.equal('price' in basic,false);
+  assert.equal('total' in basic,false);
+  await api('checkout',{code:'basic'},404);
+  const settings=(await call(admin.token,'/api/admin/studio')).memberOffer;
+  const edit='/api/admin/studio/member-offer';
+  await call(guest.token,edit,settings,403);
+  await call(admin.token,edit,{...settings,daily_messages:0},400);
+  await call(admin.token,edit,{...settings,daily_messages:1});
+  const original=globalThis.fetch;
+  try {
+    globalThis.fetch=(url,init)=>String(url).includes('openrouter.ai')?new Response('Unavailable',{status:503}):original(url,init);
+    await api('free',{message:'failed request'},503);
+  } finally {globalThis.fetch=original}
+  assert.equal((await api('chat')).offer.remaining,1);
+  const hello=await api('free',{message:'hello'});
+  assert.match(hello.reply,/Hello/);
+  assert.equal(hello.remaining_today,0);
+  const thread='free/threads/'+hello.conversation_id;
+  await call(alice.token,root+thread,undefined,404);
+  await call(alice.token,root+'free',{message:'Continue',conversation_id:hello.conversation_id},404);
+  assert.equal((await api(thread)).turns.length,1);
+  await api(thread,undefined,200,'DELETE');
+  await api('free',{message:'hello'},403);
+  await query('UPDATE studio_free_usage SET usage_date=usage_date-1 WHERE user_id=$1',[guest.id]);
+  await call(admin.token,edit,settings);
+  assert.equal((await api('chat')).offer.remaining,10);
+  const trial=await api('trial',{});
+  await api('trial',{},409);
+  const active=await api('chat');
+  assert.equal(active.passes[0].plan.execution_limit,10);
+  assert.equal(active.workforce.roster.length,2);
+  assert.equal(active.assigned.label,'Narab 1');
+  const task=()=>({task:'Write a sales email',request_key:randomUUID()});
+  const job=await api('chat/send',task(),202);
+  await runAgentWorkerTick();
+  const turn=(await api('chat/threads/'+job.conversation_id)).turns[0];
+  assert.equal(turn.status,'succeeded',JSON.stringify(turn));
+  assert.equal((await api('chat')).offer.remaining,10);
+  assert.equal((await query('SELECT * FROM studio_ledger WHERE user_id=$1',[guest.id])).rowCount,0);
+  await query('UPDATE studio_passes SET executions=10 WHERE id=$1',[trial.passId]);
+  await api('chat/send',task(),403);
+  await query("UPDATE studio_passes SET starts=now()-interval '4 days',ends=now()-interval '1 day' WHERE id=$1",[trial.passId]);
+  await api('trial',{},409);
+  assert.equal((await api('free',{message:'hello'})).remaining_today,9);
+  console.log('PASS isolated daily free chat, owner settings, one trial, tasks without credit and expiry');
+}

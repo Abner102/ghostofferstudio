@@ -117,6 +117,7 @@ export default function MemberLayout() {
         </button>
       </div>
       <div className={`mx-3 mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3 ${collapsed ? 'lg:mx-2 lg:flex lg:justify-center lg:p-2' : ''}`} title={collapsed ? user.fullName : undefined}>
+        {collapsed && <span className="hidden text-xs font-bold text-emerald-800 lg:block">{user.fullName?.trim().split(/\s+/).slice(0,2).map(word=>word[0]).join('').toUpperCase() || 'Me'}</span>}
         <p className={`truncate text-sm font-semibold text-slate-900 ${collapsed ? 'lg:hidden' : ''}`}>{user.fullName}</p>
         {user.role === 'super_admin' ? <span className={`inline-flex rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 ${collapsed ? 'mt-1 lg:hidden' : 'mt-1'}`}>Super Admin</span> : <TierBadge tier={user.tier} className={collapsed ? 'mt-1 lg:hidden' : 'mt-1'} />}
       </div>

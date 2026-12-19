@@ -2271,13 +2271,12 @@ console.log('Feature catalogue');
     assert.equal(published.body.item.status, 'published');
     const planAssignments = await pool.query('SELECT code FROM studio_plan_agents WHERE agent_id=$1 ORDER BY code', [draft.body.item.id]);
     assert.deepEqual(planAssignments.rows.map((row) => row.code), ['basic', 'premium', 'pro']);
-    assert.equal((await api('GET', '/api/admin/ghost-ai/agents?status=published', { token: admin })).body.items.length, 1);
+    const publishedAgents = (await api('GET', '/api/admin/ghost-ai/agents?status=published', { token: admin })).body.items;
+    assert.deepEqual(publishedAgents.map(a=>a.name).sort(), ['Business planner','Market Research Test','Writing assistant']);
     const catalog = await api('GET', '/api/member/agents', { token: marketplaceMember });
     expectStatus(catalog, 200);
-    assert.equal(catalog.body.items.length, 1);
-    assert.equal(catalog.body.items[0].name, 'Market Research Test');
-    assert.equal('backend_agent_id' in catalog.body.items[0], false);
-    assert.equal('execution_config' in catalog.body.items[0], false);
+    assert.deepEqual(catalog.body.items.map(a=>a.name).sort(), ['Business planner','Market Research Test','Writing assistant']);
+    assert.ok(catalog.body.items.every(a=>!('backend_agent_id' in a) && !('execution_config' in a)));
     expectStatus(await api('PUT', `/api/admin/ghost-ai/agents/${draft.body.item.id}/questionnaire`, { token: admin, body: { title: 'Setup', status: 'published', questions: [] } }), 400);
     const questionnaire = await api('PUT', `/api/admin/ghost-ai/agents/${draft.body.item.id}/questionnaire`, { token: admin, body: {
       title: 'Research setup', description: 'Tell the agent what to investigate.', status: 'published', questions: [

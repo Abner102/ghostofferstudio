@@ -137,7 +137,7 @@ export async function testPlatform({ base, query, call, admin, alice, bob, agent
     let fallbackAdminStudio;
     try { fallbackAdminStudio = await call(admin.token, '/api/member/studio'); }
     finally { await query('UPDATE studio_models SET enabled=$2 WHERE id=$1', [premium.id, premiumWasEnabled]); }
-    assert.equal(fallbackAdminStudio.assigned.label, 'Ghost Intelligence Advanced');
+    assert.equal(fallbackAdminStudio.assigned.label, 'Narab 2');
     assert.equal(fallbackAdminStudio.assigned.ready, true);
     assert.deepEqual(fallbackAdminStudio.testPlans.map((p) => p.code).sort(), ['basic', 'premium', 'pro']);
     const proOffer = fallbackAdminStudio.testPlans.find((p) => p.code === 'pro');
@@ -209,7 +209,7 @@ export async function testPlatform({ base, query, call, admin, alice, bob, agent
       const expected = models.find((m) => m.code === code);
       assert.equal(
         data.assigned.label,
-        'Ghost Intelligence ' + { basic: 'Standard', pro: 'Advanced', premium: 'Elite' }[code],
+        { basic: 'Narab 1', pro: 'Narab 2', premium: 'Narab 3' }[code],
       );
       assert.doesNotMatch(
         JSON.stringify(data),

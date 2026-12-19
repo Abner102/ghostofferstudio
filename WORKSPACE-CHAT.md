@@ -25,7 +25,23 @@ Select **Agent work** to use the Workspace queue and published specialists. **Pl
 
 The implementation is in `server/src/routes/admin-chat.js`, `server/src/services/chat-media.js`, `client/src/pages/member/ChatMedia.jsx` and the shared chat components below. `server/test/admin-chat-browser.js` uses a synthetic microphone and locally generated clips.
 
-Customers enter `/dashboard/ai/workspace` after registration or sign-in. Course onboarding stays optional. OAuth authorization retains its return path. The member chooses a Workspace plan in Plans & usage. An active paid or authorized promotional term provisions included published specialists and the customer's private Brain. Empty plans cannot be purchased. Trials retain the existing zero-credit policy.
+Customers enter `/dashboard/ai/workspace` after registration or sign-in. Course onboarding stays optional. OAuth authorization retains its return path. An active paid or authorized promotional term provisions included published specialists and the customer's private Brain. Empty plans cannot be purchased.
+
+## Free member chat and agent trial
+
+Members without a Workspace term open free chat. Send a message, attach files or use **Introduce my business** to save profile details. Free chat uses the Basic model, displayed as Narab 1 by default. It has a separate history and a daily allowance of 10 messages. The counter resets at midnight UTC. Deleting a chat leaves the counter intact. Failed provider calls release the reserved message.
+
+Choose **Start free trial** in chat, Plugins or Plans & usage. The trial lasts 3 days from activation, includes 10 agent tasks in total and allows 2 connected accounts by default. Select Writing assistant or Business planner, or let the Workspace route the question. Plugin reads require an enabled integration, a connected account and an explicit grant. The trial includes no external MCP access, email sending, collaboration or automation. It ends automatically without a charge. Daily free chat remains available during and after the trial.
+
+Super Admin can change the allowance, trial terms, selected agents, display names and MCP help in Subscription Management. Agent setup manages the published instructions. Existing trials retain their terms. The plan editor controls features, limits, activation and prices. Closed standard tiers appear as previews without checkout or draft pricing. MCP setup uses the configured issuer and the existing per-client connection paths.
+
+Apply `server/src/db/member-offer.sql` after chat storage. It seeds two exclusive agents once and adds protected offer settings and UTC counters. No new environment variables are required. Trial jobs use the existing execution counter, provider meter and spend limits. They grant no credits and consume no paid credits.
+
+| API | Purpose |
+| --- | --- |
+| `/api/member/studio/free` | GET availability or POST a message. The threads subresource supports the same operations as private admin history, isolated by user and channel. |
+| `/api/member/studio/trial` | POST an empty object to activate a one-time trial. The server locks the user and checks prior and current terms. |
+| `/api/admin/studio/member-offer` | POST validated offer settings as Super Admin. |
 
 ## Architecture
 

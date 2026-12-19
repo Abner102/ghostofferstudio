@@ -155,8 +155,10 @@ try {
     assert.equal((await query('SELECT user_id FROM studio_model_calls WHERE model_id=$1 ORDER BY created_at DESC LIMIT 1', [chatModel.id])).rows[0].user_id, admin.id,
       'plain chat inference is attributed to the Super Admin');
     console.log('PASS subscription-free Super Admin chatbot uses the configured model directly');
+    await (await import('./member-offer.js')).memberJourney({user,admin,alice,call,query,runAgentWorkerTick});
     if (process.env.CHAT_BROWSER === '1') {
       await (await import('./admin-chat-browser.js')).adminChatBrowser(base,admin);
+      await (await import('./member-chat-browser.js')).memberChatBrowser(base,await user('Abner'));
       const { rows:[picture] } = await query(
         "SELECT id FROM studio_chat_media WHERE user_id=$1 AND mime='image/png' LIMIT 1",[admin.id]);
       const { mediaContext } = await import('../src/services/chat-media.js');

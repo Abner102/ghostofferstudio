@@ -25,7 +25,7 @@ const titles = {
   workspace: 'AI Workspace',
   settings: 'Settings',
   plugins: 'Plugin marketplace',
-  plans: 'Plans & tokens',
+  plans: 'Plans & usage',
   brain: 'My Business',
   conversations: 'Conversations',
   activity: 'My Tasks',
@@ -644,7 +644,7 @@ function Usage({ data }) {
 
 export default function CommandCentre() {
   const { section } = useParams();
-  if (section === 'workspace') return <Studio section="workspace" key={section} />;
+  if (section === 'workspace' || section === 'plans') return <Studio section={section} key={section} />;
   if (section === 'settings') return <SettingsHome />;
   return <CommandSection section={section} />;
 }
