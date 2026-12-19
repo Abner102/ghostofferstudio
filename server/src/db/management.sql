@@ -56,6 +56,13 @@ ALTER TABLE studio_selections ADD COLUMN IF NOT EXISTS status text NOT NULL DEFA
 ALTER TABLE studio_selections ADD COLUMN IF NOT EXISTS installed_at timestamptz NOT NULL DEFAULT now();
 ALTER TABLE studio_plan_agents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE studio_selections ENABLE ROW LEVEL SECURITY;
+CREATE TABLE IF NOT EXISTS studio_admin_chat_usage (
+  user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  usage_date date NOT NULL,
+  requests integer NOT NULL DEFAULT 0 CHECK(requests >= 0),
+  PRIMARY KEY(user_id,usage_date)
+);
+ALTER TABLE studio_admin_chat_usage ENABLE ROW LEVEL SECURITY;
 CREATE INDEX IF NOT EXISTS studio_selected_agent ON studio_selections(agent_id,pass_id);
 CREATE TABLE IF NOT EXISTS studio_requests (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid REFERENCES users ON DELETE CASCADE,body text NOT NULL,

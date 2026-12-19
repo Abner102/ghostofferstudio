@@ -1,5 +1,22 @@
 # CHANGELOG.md - Development Milestones and Changes
 
+## Subscription-free Super Admin Workspace assistant
+
+- Added a Super Admin-only conversational assistant in AI Workspace for platform help and task planning without a paid plan.
+- Enforced a 20-message daily limit server-side and capped each response.
+- Kept the assistant read-only: it offers guidance but cannot change settings or perform external actions.
+
+## Simpler agent upload and publishing
+
+- Added clear Save as draft and Publish now actions to the agent folder quick setup.
+- Made the display name optional and moved Workspace plan choices into an optional section.
+- Kept the sample test required for immediate publishing and retained advanced tools below the simplified flow.
+
+## Simpler agent folder setup
+
+- Reduced folder creation to a name-only form and automatically generated the internal folder ID.
+- Clarified that the computer folder picker imports an agent package; agent folders and plan assignments remain managed in the existing agent and plan editors.
+
 ## Premium interface refresh and Super Admin plan testing
 
 - Refreshed shared buttons, cards, inputs, account headings, and the member and admin dashboard shells for a consistent workspace interface.

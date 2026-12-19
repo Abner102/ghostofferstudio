@@ -88,7 +88,7 @@ export default function AdminGhostAi({ foldersOnly = false }) {
       <AdminTitle title="Ghost AI Management" subtitle="Manage real agent listings and their private backend links. New agents start as drafts; nothing is prefilled as operational."
         actions={activeView === 'folders'
           ? <button className="btn btn-green" onClick={() => setEditingFolder({ ...BLANK_FOLDER })}><FolderPlus className="h-4 w-4" /> New folder</button>
-          : <div className="flex flex-wrap gap-2"><button className="btn btn-green" onClick={() => setEditingAgent({ ...BLANK_AGENT })}><Plus className="h-4 w-4" /> Create new agent</button><button className="btn btn-outline" onClick={() => folderPicker.current?.click()}><FolderUp className="h-4 w-4" /> Upload agent folder</button><input ref={folderPicker} type="file" className="sr-only" multiple webkitdirectory="" aria-label="Select an agent setup folder from your computer" onChange={(e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) { setFolderFiles(files); setParams({ view: 'brain' }); } }} /></div>} />
+          : <div className="flex flex-wrap gap-2"><button className="btn btn-green" onClick={() => setEditingAgent({ ...BLANK_AGENT })}><Plus className="h-4 w-4" /> Create new agent</button><button className="btn btn-outline" onClick={() => folderPicker.current?.click()}><FolderUp className="h-4 w-4" /> Choose agent folder from computer</button><input ref={folderPicker} type="file" className="sr-only" multiple webkitdirectory="" aria-label="Select an agent setup folder from your computer" onChange={(e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) { setFolderFiles(files); setParams({ view: 'brain' }); } }} /></div>} />
       <div className="mb-5 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         <button className={`btn btn-sm ${activeView === 'overview' ? 'btn-green' : 'btn-outline'}`} onClick={() => { setParams({ view: 'overview' }); }}>Overview & operations</button>
         <button className={`btn btn-sm ${activeView==='brain'?'btn-green':'btn-outline'}`} onClick={()=>setParams({view:'brain'})}>Upload & Publish Agent</button>
@@ -101,7 +101,7 @@ export default function AdminGhostAi({ foldersOnly = false }) {
         <section className="card mt-5 divide-y divide-slate-100">
           {folders.length ? folders.map((f) => (
             <div key={f.id} className="flex flex-wrap items-center gap-3 p-4">
-              <div className="min-w-0 flex-1"><p className="font-semibold text-slate-900">{f.name}</p><p className="text-xs text-slate-500">{f.slug} · {f.agent_count} agents{f.parent_folder_id ? ' · subfolder' : ''}</p>{f.description && <p className="mt-1 text-sm text-slate-600">{f.description}</p>}</div>
+              <div className="min-w-0 flex-1"><p className="font-semibold text-slate-900">{f.name}</p><p className="text-xs text-slate-500">{f.agent_count} agents</p></div>
               <button className="btn btn-outline btn-sm" onClick={() => setEditingFolder({ ...f, description: f.description || '', parent_folder_id: f.parent_folder_id || '' })}><Pencil className="h-4 w-4" /> Edit</button>
               <button className="btn btn-ghost btn-sm text-red-600" onClick={() => remove('folder', f)} aria-label={`Delete ${f.name}`}><Trash2 className="h-4 w-4" /></button>
             </div>
@@ -231,14 +231,11 @@ function FolderEditor({ folder, folders, onClose, onSave }) {
   if (!form) return null;
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const save = async (e) => { e.preventDefault(); setBusy(true); setError(''); try { await onSave(form); } catch (e2) { setError(e2.message); } finally { setBusy(false); } };
-  const possibleParents = folders.filter((f) => f.id !== form.id);
   return <Modal open onClose={onClose} title={form.id ? 'Edit folder' : 'New agent folder'}
     footer={<><button className="btn btn-outline" onClick={onClose}>Cancel</button><button form="ghost-folder-form" className="btn btn-green" disabled={busy}>{busy ? <Spinner className="h-4 w-4" /> : 'Save folder'}</button></>}>
     <form id="ghost-folder-form" onSubmit={save} className="space-y-4">{error && <ErrorBox error={error} />}
-      <Field label="Folder name"><input className="input" required value={form.name} onChange={(e) => { const n = e.target.value; set('name', n); if (!form.id) set('slug', n.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')); }} /></Field>
-      <Field label="Folder ID (slug)"><input className="input" required value={form.slug} onChange={(e) => set('slug', e.target.value)} /></Field>
-      <Field label="Parent folder"><select className="input" value={form.parent_folder_id || ''} onChange={(e) => set('parent_folder_id', e.target.value)}><option value="">Top level</option>{possibleParents.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
-      <Field label="Description"><textarea className="input" rows={2} value={form.description || ''} onChange={(e) => set('description', e.target.value)} /></Field>
+      <p className="text-sm text-slate-600">Give this group a name. You can put agents in it when you create or edit an agent.</p>
+      <Field label="Folder name"><input className="input" required autoFocus value={form.name} onChange={(e) => { const n = e.target.value; set('name', n); if (!form.id) { set('slug', n.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')); set('description', ''); set('parent_folder_id', ''); } }} /></Field>
     </form>
   </Modal>;
 }

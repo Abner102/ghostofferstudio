@@ -638,6 +638,8 @@ export default function Studio({ section }) {
   if (!data) return error ? <ErrorBox error={error} onRetry={load} /> : <PageLoader />;
   const roster = data.workforce.roster.filter((a) => a.enabled);
   const selected = roster.find((a) => a.id === params.get('agent')) || null;
+  if (section === 'workspace' && data.superAdmin && !selected)
+    return <AdminWorkspaceAssistant />;
   if (section === 'workspace')
     return (
       <WorkspaceChat
@@ -676,4 +678,38 @@ export default function Studio({ section }) {
       </details>
     </div>
   );
+}
+
+function AdminWorkspaceAssistant() {
+  const [turns, setTurns] = useState([]);
+  const [message, setMessage] = useState('');
+  const [remaining, setRemaining] = useState(20);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function send(e) {
+    e.preventDefault();
+    const text = message.trim();
+    if (!text || busy || remaining < 1) return;
+    setMessage(''); setError(''); setBusy(true);
+    const history = turns.slice(-10).map(({ role, content }) => ({ role, content }));
+    try {
+      const result = await api('/admin/studio/assistant', { method: 'POST', body: { message: text, history } });
+      setTurns((items) => [...items, { role: 'user', content: text }, { role: 'assistant', content: result.reply }]);
+      setRemaining(result.remaining_today);
+    } catch (e2) { setMessage(text); setError(e2.message); }
+    finally { setBusy(false); }
+  }
+  return <div className="mx-auto flex h-[calc(100dvh-9rem)] max-w-4xl flex-col gap-4 py-4">
+    <header><p className="text-xs font-semibold uppercase tracking-[.15em] text-emerald-800">Super Admin · Included</p><h1 className="mt-1 text-2xl font-semibold text-slate-950">AI Workspace</h1><p className="mt-1 text-sm text-slate-600">Ask about Ghost Offers Studio, get help using the platform, or work through a task. No subscription required.</p></header>
+    <section className="min-h-0 flex-1 space-y-4 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4" aria-live="polite">
+      {!turns.length && <div className="mx-auto mt-10 max-w-xl text-center"><h2 className="text-lg font-semibold">What can I help you with?</h2><p className="mt-2 text-sm text-slate-600">Try “How do I add an agent to the Pro plan?” or “Help me plan a launch campaign.”</p></div>}
+      {turns.map((turn, i) => <article key={i} className={`max-w-[90%] whitespace-pre-wrap rounded-2xl p-3 text-sm ${turn.role === 'user' ? 'ml-auto bg-emerald-50 text-slate-900' : 'bg-slate-100 text-slate-800'}`}><strong className="mb-1 block text-xs">{turn.role === 'user' ? 'You' : 'Admin Assistant'}</strong>{turn.content}</article>)}
+      {busy && <p className="text-sm text-slate-500">Thinking…</p>}
+    </section>
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    <form className="rounded-2xl border border-slate-200 bg-white p-3" onSubmit={send}>
+      <textarea className="input min-h-20 resize-y" value={message} onChange={(e) => setMessage(e.target.value)} maxLength={3000} placeholder="Ask a question or describe a task…" aria-label="Message the Admin Assistant" />
+      <div className="mt-2 flex items-center justify-between gap-3"><span className="text-xs text-slate-500">{remaining} messages left today · Admin guidance only; it can’t change settings or perform actions.</span><button className="btn btn-green" disabled={busy || !message.trim() || remaining < 1}>{busy ? 'Sending…' : 'Send'}</button></div>
+    </form>
+  </div>;
 }

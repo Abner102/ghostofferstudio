@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { config } from '../config.js';
-import { query } from '../db/pool.js';
+import { query, withTransaction } from '../db/pool.js';
 import { ah, badRequest, HttpError, notFound, parse } from '../utils/http.js';
 import { audit } from '../services/audit.js';
 import { changeVersion, ingest } from '../services/brain-registry.js';
@@ -213,13 +213,18 @@ adminBrain.post('/setup/analyze-batch', ah(async (req, res) => {
 }));
 
 adminBrain.post('/setup/approve', ah(async (req, res) => {
-  const data = parse(z.object({ files: z.array(file).min(1).max(200), slug: z.string().trim().toLowerCase().min(2).max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) }).strict(), req.body);
+  const data = parse(z.object({
+    files: z.array(file).min(1).max(200),
+    slug: z.string().trim().toLowerCase().min(2).max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+    name: z.string().trim().min(1).max(160).optional(),
+  }).strict(), req.body);
   const root = data.files[0].path.split('/')[0];
   const files = data.files.map((f) => {
     const path = f.path.startsWith(root + '/') ? data.slug + f.path.slice(root.length) : f.path;
     if (f.path === `${root}/agent.json`) {
       const manifest = JSON.parse(Buffer.from(f.data, 'base64').toString('utf8'));
       manifest.slug = data.slug;
+      if (data.name) manifest.name = data.name;
       return { path, data: Buffer.from(JSON.stringify(manifest)).toString('base64') };
     }
     return { ...f, path };
@@ -251,13 +256,22 @@ adminBrain.post('/setup/approve-batch', ah(async (req, res) => {
 }));
 
 adminBrain.post('/setup/publish', ah(async (req, res) => {
-  const agent = parse(id, req.body.agent_id);
-  const { rows: [item] } = await query(`UPDATE ai_agents SET status='published',updated_by=$2,updated_at=now()
-    WHERE id=$1 AND status='draft' AND length(trim(system_prompt))>0 AND length(trim(backend_agent_id))>0
-    RETURNING id,name,status`, [agent, req.user.id]);
-  if (!item) throw badRequest('Only a complete draft with private instructions can be published.');
-  await audit(req, 'brain.setup.published', 'ai_agent', agent, {});
-  res.json({ item });
+  const data = parse(z.object({ agent_id: id, plans: z.array(z.enum(['basic','pro','premium'])).max(3).default([]) }).strict(), req.body);
+  const item = await withTransaction(async (client) => {
+    const { rows: [published] } = await client.query(`UPDATE ai_agents SET status='published',updated_by=$2,updated_at=now()
+      WHERE id=$1 AND status='draft' AND length(trim(system_prompt))>0 AND length(trim(backend_agent_id))>0
+      RETURNING id,name,status`, [data.agent_id, req.user.id]);
+    if (!published) throw badRequest('Only a complete draft with private instructions can be published.');
+    const plans = [...new Set(data.plans)];
+    if (plans.length) {
+      const available = await client.query("SELECT code FROM studio_plans WHERE code=ANY($1::text[]) AND kind='workspace' AND NOT archived", [plans]);
+      if (available.rowCount !== plans.length) throw badRequest('One or more selected Workspace plans are unavailable.');
+      await client.query('INSERT INTO studio_plan_agents(code,agent_id) SELECT unnest($1::text[]),$2 ON CONFLICT DO NOTHING', [plans, data.agent_id]);
+    }
+    return published;
+  });
+  await audit(req, 'brain.setup.published', 'ai_agent', data.agent_id, { plans: [...new Set(data.plans)] });
+  res.json({ item, plans: [...new Set(data.plans)] });
 }));
 
 adminBrain.post('/setup/integrations', ah(async (req, res) => {

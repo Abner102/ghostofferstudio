@@ -1,5 +1,17 @@
 # CURRENT_PROJECT_STATUS.md - Development Status Report
 
+## Subscription-free Super Admin Workspace assistant
+
+The Super Admin AI Workspace opens a platform assistant when no specialist is selected. It supports conversational questions, platform usage guidance, and task planning without a paid Workspace subscription. The server enforces a limit of 20 messages per day, uses the configured Workspace model, and limits the assistant to guidance; it cannot change platform settings or perform external actions. This admin conversation is held in the browser session.
+
+## Simpler agent upload and publishing
+
+The AI Agent Repository quick setup now offers two clear actions after selecting a setup folder: save a private draft, or publish to selected Workspace plans after the existing sample test. Agent name is optional and defaults from the folder/setup; plan selection is tucked under an optional disclosure. Advanced review, version history, and operations remain available below the quick setup.
+
+## Simpler agent folder setup
+
+Admin Ghost AI folder creation now asks only for a folder name and generates its internal slug automatically. The computer folder import action is labeled to make clear that it selects an agent package from the local computer. Agent placement remains available in the agent editor, and Agent Plans continues to support selecting an agent in multiple plans.
+
 ## Premium workspace interface refresh
 
 The member and admin navigation now use a consistent light workspace shell with collapsible desktop sidebars, simpler active states, and no nested customer navigation scroll area. Shared buttons, cards, inputs, page headings, and the Plans & usage page use the updated visual system. Plans & usage now gives Super Admins a direct one-day simulated plan control so they can try assigned customer entitlements from the account screen; the control records no payment or revenue, and the normal admin subscription controls remain available. Super Admin identity is labeled correctly in the member sidebar instead of showing a Free tier badge.

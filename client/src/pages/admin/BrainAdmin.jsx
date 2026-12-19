@@ -12,6 +12,13 @@ const size = (n) => (n / 1024).toFixed(1) + ' KB';
 export default function BrainAdmin({ agents, refresh, folderFiles = null, onFolderLoaded }) {
   const [agent, pick] = useState(agents[0]?.id || '');
   const [busy, set] = useState(false);
+  const [planOptions, setPlanOptions] = useState([]);
+  const [planSelection, setPlanSelection] = useState([]);
+  const [agentName, setAgentName] = useState('');
+  const [quickDraft, setQuickDraft] = useState(null);
+  const [quickPreview, setQuickPreview] = useState(null);
+  const [quickStage, setQuickStage] = useState('');
+  const [quickError, setQuickError] = useState('');
   const [selection, selectFiles] = useState([]);
   const [analysis, setAnalysis] = useState(null);
   const [batch, setBatch] = useState(null);
@@ -23,16 +30,30 @@ export default function BrainAdmin({ agents, refresh, folderFiles = null, onFold
   const [setupSlug, setSetupSlug] = useState('');
   const toast = useToast();
   useEffect(() => {
+    api('/admin/studio').then((result) => {
+      const plans = (result.plans || []).filter((p) => p.kind === 'workspace' && ['basic', 'pro', 'premium'].includes(p.code) && !p.archived);
+      setPlanOptions(plans);
+      setPlanSelection(plans.map((p) => p.code));
+    }).catch((err) => setQuickError(err.message));
+  }, []);
+  useEffect(() => {
     if (!folderFiles?.length) return;
+    if (quickDraft) {
+      toast('Finish the saved private draft before choosing another setup folder.', 'error');
+      onFolderLoaded?.();
+      return;
+    }
     if (folderFiles.length > 200 || folderFiles.reduce((n, file) => n + file.size, 0) > 5 * 1024 * 1024 - 100 * 1024) {
       toast('Select at most 200 files totaling 4.9 MiB.', 'error');
       onFolderLoaded?.();
       return;
     }
     selectFiles(folderFiles.map((file) => ({ file, path: file.webkitRelativePath || file.name })));
+    const first = folderFiles[0]?.webkitRelativePath || folderFiles[0]?.name || '';
+    if (!agentName && first) setAgentName(first.split('/')[0].replace(/[-_]+/g, ' '));
     setAnalysis(null); setBatch(null); setBatchImported(null); setPreview(null); setImported(null); setIntegrationCheck(null);
     onFolderLoaded?.();
-  }, [folderFiles]);
+  }, [folderFiles, quickDraft]);
   async function choose(e) {
     const input = [...e.target.files];
     e.target.value = '';
@@ -40,6 +61,66 @@ export default function BrainAdmin({ agents, refresh, folderFiles = null, onFold
     if (input.length > 200 || input.reduce((n, f) => n + f.size, 0) > 5 * 1024 * 1024 - 100 * 1024) return toast('Select at most 200 files totaling 4.9 MiB.', 'error');
     setAnalysis(null); setBatch(null); setBatchImported(null); setPreview(null); setImported(null); setIntegrationCheck(null);
     selectFiles(input.map((file) => ({ file, path: file.webkitRelativePath || file.name })));
+    const first = input[0]?.webkitRelativePath || input[0]?.name || '';
+    setAgentName(first.split('/')[0].replace(/[-_]+/g, ' '));
+  }
+  async function createQuickDraft() {
+    if (quickDraft) return quickDraft;
+    setQuickStage('Reading your setup folder…');
+    const files = await Promise.all(selection.map(async ({ file, path }) => ({ path, data: await fileData(file) })));
+    setQuickStage('Preparing your agent…');
+    const report = await request('/setup/analyze', { files });
+    setAnalysis(report);
+    const baseSlug = agentName.trim().normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 90) || report.analysis.slug || 'new-agent';
+    const used = new Set(agents.map((item) => item.slug));
+    let slug = baseSlug, suffix = 2;
+    while (used.has(slug)) slug = `${baseSlug.slice(0, 88)}-${suffix++}`;
+    setSetupSlug(slug);
+    setQuickStage('Saving your agent as a draft…');
+    const saved = await request('/setup/approve', { files: report.package, slug, name: agentName.trim() || report.analysis.name || 'New agent' });
+    const draft = saved.items[0];
+    setQuickDraft(draft); setImported(draft); pick(draft.agent_id); await refresh();
+    return draft;
+  }
+  async function saveQuickDraft() {
+    if (!selection.length) return setQuickError('Choose a folder from your computer first.');
+    set(true); setQuickError('');
+    try {
+      const draft = await createQuickDraft();
+      toast(`${draft.name || agentName || 'Agent'} saved as a draft. You can publish it later from the repository.`);
+      setQuickStage('Draft saved.');
+    } catch (err) { setQuickError(err.message); toast(err.message, 'error'); }
+    finally { set(false); }
+  }
+  async function quickAdd() {
+    if (!selection.length || !planSelection.length) {
+      setQuickError('Choose a setup folder and at least one plan to publish to.');
+      return;
+    }
+    set(true); setQuickError('');
+    try {
+      const draft = await createQuickDraft();
+      let preview = quickPreview;
+      if (!preview) {
+        setQuickStage('Running a short sample test before publishing…');
+        const tier = planSelection.includes('pro') ? 'pro' : planSelection[0];
+        preview = await request(`/versions/${draft.id}/preview`, {
+          tier,
+          task: `Introduce yourself as ${agentName.trim()}. In two sentences, explain how your setup instructions say you can help, then ask one useful follow-up question. Do not claim an external action.`,
+        });
+        if (!String(preview.text || '').trim()) throw new Error('The sample test returned no response. The private draft is saved; try again after checking model readiness.');
+        setQuickPreview(preview); setPreview({ ...preview, task: 'Automatic sample response' });
+      }
+      setQuickStage('Publishing the agent and attaching it to the selected plans…');
+      await request('/setup/publish', { agent_id: draft.agent_id, plans: planSelection });
+      const names = planSelection.map((code) => planOptions.find((p) => p.code === code)?.name || code).join(', ');
+      toast(`${agentName.trim()} was added to ${names}.`);
+      setQuickDraft(null); setQuickPreview(null); setQuickStage(''); selectFiles([]); setAgentName('');
+      await refresh();
+    } catch (err) {
+      setQuickError(err.message);
+      toast(err.message, 'error');
+    } finally { set(false); }
   }
   async function analyse() {
     set(true);
@@ -108,6 +189,49 @@ export default function BrainAdmin({ agents, refresh, folderFiles = null, onFold
   }
   return (
     <div className="mt-5 grid min-w-0 gap-5">
+      <section className="card space-y-5 p-5 sm:p-6">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[.14em] text-emerald-800">Quick setup</p>
+          <h2 className="mt-1 text-xl font-semibold text-slate-950">Add an agent to your plans</h2>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">Choose the agent’s setup folder, give it the name customers will see, and select the plans it belongs to. We build it from its files, run a short sample test, then publish and attach it to those plans. Uploaded scripts are stored as reference and never executed.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="flex min-h-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-4 text-center hover:border-emerald-500 hover:bg-emerald-50/50">
+            <FolderUp className="text-emerald-800" size={22} />
+            <span className="font-semibold">{selection.length ? 'Choose a different folder' : 'Select setup folder from computer'}</span>
+            <span className="text-xs text-slate-500">Up to 200 files and 4.9 MiB</span>
+            <input type="file" className="sr-only" disabled={busy || !!quickDraft} multiple webkitdirectory="" onChange={choose} />
+          </label>
+          <label className="block text-sm font-medium text-slate-700">Agent name <span className="font-normal text-slate-500">(optional)</span>
+            <input className="input mt-2" maxLength={160} value={agentName} disabled={busy || !!quickDraft} onChange={(e) => setAgentName(e.target.value)} placeholder="Use the folder name" />
+            <span className="mt-1 block text-xs font-normal text-slate-500">You can change this later.</span>
+          </label>
+        </div>
+        {selection.length > 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-slate-50 px-3 py-2 text-sm"><strong>{selection[0].path.split('/')[0]}</strong><span className="text-slate-500">{selection.length} files · {size(selection.reduce((n, x) => n + x.file.size, 0))}</span><button type="button" className="ml-auto text-xs font-semibold text-slate-600 underline" disabled={busy || !!quickDraft} onClick={() => { selectFiles([]); setQuickDraft(null); setQuickPreview(null); }}>Remove folder</button></div>}
+        <details className="rounded-lg border border-slate-200 p-3">
+          <summary className="cursor-pointer text-sm font-semibold text-slate-900">Choose plans for publishing (optional)</summary>
+        <fieldset className="mt-3 space-y-3">
+          <legend className="text-sm font-semibold text-slate-900">Add this agent to plans</legend>
+          <label className="inline-flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={planOptions.length > 0 && planSelection.length === planOptions.length} disabled={!planOptions.length || busy || !!quickDraft} onChange={(e) => setPlanSelection(e.target.checked ? planOptions.map((p) => p.code) : [])} />All plans</label>
+          <div className="flex flex-wrap gap-2">
+            {planOptions.map((plan) => <label key={plan.code} className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm ${planSelection.includes(plan.code) ? 'border-emerald-300 bg-emerald-50 text-emerald-950' : 'border-slate-200 bg-white text-slate-700'}`}><input type="checkbox" checked={planSelection.includes(plan.code)} disabled={busy || !!quickDraft} onChange={(e) => setPlanSelection((current) => e.target.checked ? [...new Set([...current, plan.code])] : current.filter((code) => code !== plan.code))} />{plan.name}</label>)}
+            {!planOptions.length && <span className="text-sm text-slate-500">Loading Workspace plans…</span>}
+          </div>
+          <p className="text-xs text-slate-500">The same agent can be included in Basic, Pro, Premium, or all selected plans.</p>
+        </fieldset>
+        </details>
+        {quickError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{quickError}</p>}
+        {quickStage && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm font-medium text-emerald-900">{quickStage}</p>}
+        {quickDraft && <p className="text-xs text-slate-600">Your private draft is saved. Finish this setup to publish it; the folder, name, and plans are locked so the saved draft stays matched to your choices.</p>}
+        <div className="flex flex-wrap gap-2">
+          <button className="btn btn-outline" disabled={busy || !selection.length || !!quickDraft} onClick={saveQuickDraft}>{busy ? 'Saving…' : 'Save as draft'}</button>
+          <button className="btn btn-green" disabled={busy || !selection.length || !planSelection.length || !planOptions.length} onClick={quickAdd}>{busy ? 'Publishing…' : 'Publish now'}</button>
+        </div>
+        <p className="text-xs text-slate-500">Saving keeps the agent private. Publishing runs a short sample test first, then makes it available to customers on the selected plans; model usage charges may apply.</p>
+      </section>
+      <details className="card p-5">
+        <summary className="cursor-pointer font-semibold">Advanced setup review, batch import, versions, and agent operations</summary>
+        <div className="mt-5 grid min-w-0 gap-5">
       <section className="card space-y-3 p-5">
         <h2 className="text-lg font-bold">Create and Publish an Agent</h2>
         <p className="max-w-3xl text-sm text-slate-600">
@@ -116,7 +240,7 @@ export default function BrainAdmin({ agents, refresh, folderFiles = null, onFold
         <div className="flex flex-wrap gap-2">
           <label className={`${button} btn-green`}>
             <FolderUp size={16} /> Browse Computer · Select Agent Setup Folder
-            <input type="file" className="sr-only" disabled={busy} multiple webkitdirectory="" onChange={choose} />
+            <input type="file" className="sr-only" disabled={busy || !!quickDraft} multiple webkitdirectory="" onChange={choose} />
           </label>
           <label className={button}>
             <Archive size={16} />
@@ -183,6 +307,8 @@ export default function BrainAdmin({ agents, refresh, folderFiles = null, onFold
         </section>
       )}
       <Operations />
+        </div>
+      </details>
     </div>
   );
 }

@@ -27,6 +27,7 @@ import {
   provision,
   quote,
 } from '../services/studio-billing.js';
+import { invokeStudioModel } from '../services/ai-provider.js';
 import { catalog, begin, finish, permissions, plugins } from '../services/studio-plugins.js';
 import { analyze, metrics } from '../services/studio-advisor.js';
 
@@ -50,6 +51,29 @@ for (const router of [studio, adminStudio])
     next();
   });
 studio.use('/chat',workspaceChat);
+adminStudio.post('/assistant', ah(async (req, res) => {
+  if (req.user.role !== 'super_admin') throw forbidden();
+  const { message, history } = parse(z.object({
+    message: z.string().trim().min(1).max(3000),
+    history: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(3000) }).strict()).max(10).default([]),
+  }).strict(), req.body);
+  const result = await withTransaction(async (client) => {
+    await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
+    const { rows: [usage] } = await client.query(`INSERT INTO studio_admin_chat_usage(user_id,usage_date,requests)
+      VALUES($1,current_date,1) ON CONFLICT(user_id,usage_date) DO UPDATE SET requests=studio_admin_chat_usage.requests+1
+      RETURNING requests`, [req.user.id]);
+    if (Number(usage.requests) > 20) throw forbidden('Your free Admin Assistant limit is 20 messages per day. Try again tomorrow.');
+    return usage.requests;
+  });
+  const pass = await passFor(req.user.id, 'workspace');
+  const model = pass ? await workspaceModel(pass) : null;
+  if (!model?.enabled) throw forbidden('The Admin Assistant is not ready yet. Ask an administrator to configure an AI model.');
+  const system = `You are the private Ghost Offers Studio Admin Assistant. Help the Super Admin understand and use the platform, plan work, draft content, and break tasks into steps. Explain UI navigation in plain language. You cannot see the live account or change settings, publish agents, send messages, access customer data, or perform external actions. Be clear when a task requires the admin to take an action. Never request passwords, API keys, or tokens. Keep answers concise. Platform guide: Ghost Offers Studio has an AI Agent Repository for importing setup folders and saving drafts or publishing agents; Agent Plans assigns published agents to Basic, Pro, and Premium Workspace plans; AI Workspace is the member chat and agent execution area; Business Brain stores business profile and uploaded knowledge; Subscription Management configures plans, models, billing, and access; plugins connect external accounts with per-agent permissions; MCP allows approved external AI clients; Admin People manages accounts and memberships; Admin Training manages learning resources; Admin Website manages public site content. Customer access and Super Admin access are separate.`;
+  const prompt = [...history, { role: 'user', content: message }].map((turn) => `${turn.role === 'user' ? 'Admin' : 'Assistant'}: ${turn.content}`).join('\n\n');
+  const answer = await invokeStudioModel(model, system, prompt, null, 900);
+  await audit(req, 'studio.admin_assistant_message', 'studio_admin_chat', null, { requests_today: usage });
+  res.json({ reply: answer.text, remaining_today: Math.max(0, 20 - Number(usage)) });
+}));
 function post(router, path, schema, fn) {
   router.post(
     path,
