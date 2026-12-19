@@ -2,7 +2,7 @@
 
 ## Chat-first Super Admin AI
 
-The Super Admin AI page is now a direct chatbot with natural language prompts, Markdown replies, suggested starters, and a new-chat control. Agent editing, folder management, publishing, pricing shortcuts, and advanced version screens have been removed from that visible page. Existing agent, plan, payment, conversation, Brain, and MCP data remain in the database; customer billing and entitlements are unchanged. The chat uses the configured model and is limited to 20 messages per day.
+The Super Admin AI page and `/dashboard/ai/workspace` now open the same direct chatbot with natural language prompts, Markdown replies, suggested starters, and a new-chat control. The Super Admin workspace route skips the agent and plan data load, and chat model selection uses an enabled configured model directly without requiring agent subscriptions or plan assignment. Agent editing, folder management, publishing, pricing shortcuts, and advanced version screens have been removed from the visible AI page. Existing customer agent, plan, payment, Brain, and MCP data remain intact. The chat is limited to 20 messages per day and model calls are attributed to the Super Admin.
 
 ## Subscription-free Super Admin Workspace assistant
 

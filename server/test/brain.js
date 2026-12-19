@@ -120,6 +120,29 @@ try {
   const admin = await user('admin', 'super_admin'),
     alice = await user('alice'),
     bob = await user('bob');
+  await call(alice.token, '/api/admin/studio/assistant', { message: 'hello', history: [] }, 403);
+  const { rows: [chatModel] } = await query(`INSERT INTO studio_models(label,provider,model,enabled,input_cost,output_cost)
+    VALUES('Local chat fixture','openrouter','qwen/qwen2.5-7b-instruct',true,1000000,1000000) RETURNING id`);
+  await query(`INSERT INTO studio_tier_models(code,model_id) VALUES('basic',$1)
+    ON CONFLICT(code) DO UPDATE SET model_id=excluded.model_id`, [chatModel.id]);
+  const providerFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = typeof input === 'string' || input instanceof URL ? String(input) : input.url;
+    if (url.includes('openrouter.ai/api/v1/chat/completions')) return new Response(JSON.stringify({
+      usage: { prompt_tokens: 8, completion_tokens: 4 }, choices: [{ message: { content: 'Hello! I am doing well. How are you?' } }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return providerFetch(input, init);
+  };
+  try {
+    const greeting = await call(admin.token, '/api/admin/studio/assistant', { message: 'hello', history: [] });
+    assert.match(greeting.reply, /Hello/);
+    assert.equal(greeting.remaining_today, 19);
+    assert.equal(Number((await query('SELECT count(*) AS n FROM ai_agent_subscriptions WHERE user_id=$1', [admin.id])).rows[0].n), 0,
+      'the plain Super Admin chatbot does not create agent subscriptions');
+    assert.equal((await query('SELECT user_id FROM studio_model_calls WHERE model_id=$1 ORDER BY created_at DESC LIMIT 1', [chatModel.id])).rows[0].user_id, admin.id,
+      'plain chat inference is attributed to the Super Admin');
+    console.log('PASS subscription-free Super Admin chatbot uses the configured model directly');
+  } finally { globalThis.fetch = providerFetch; }
   const emptyBrain = await call(bob.token, '/api/member/brain');
   assert.deepEqual(emptyBrain.profile, {}, 'customers can open their own Business information before activating an AI employee');
   const savedBrain = await call(

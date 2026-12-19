@@ -8,12 +8,14 @@ import { query, withTransaction } from '../db/pool.js';
 import { ah, badRequest, parse, notFound, forbidden } from '../utils/http.js';
 import { audit } from '../services/audit.js';
 import {
-  workspaceModel,
   AI_PROVIDERS,
+  workspaceModel,
   nativeModels,
   testModel,
   modelCredentials,
   enabledProviders,
+  selectUsableNativeModel,
+  invokeStudioModel,
 } from '../services/ai-provider.js';
 import {
   mcpAgents,
@@ -27,7 +29,6 @@ import {
   provision,
   quote,
 } from '../services/studio-billing.js';
-import { invokeStudioModel } from '../services/ai-provider.js';
 import { catalog, begin, finish, permissions, plugins } from '../services/studio-plugins.js';
 import { analyze, metrics } from '../services/studio-advisor.js';
 
@@ -57,9 +58,9 @@ adminStudio.post('/assistant', ah(async (req, res) => {
     message: z.string().trim().min(1).max(3000),
     history: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(3000) }).strict()).max(10).default([]),
   }).strict(), req.body);
-  const pass = await passFor(req.user.id, 'workspace');
-  const model = pass ? await workspaceModel(pass) : null;
-  if (!model?.enabled) throw forbidden('The Admin Assistant is not ready yet. Ask an administrator to configure an AI model.');
+  const configuredModels = await rows(`${nativeModels} AND m.enabled ORDER BY CASE t.code WHEN 'basic' THEN 0 WHEN 'pro' THEN 1 ELSE 2 END,m.priority`);
+  const model = selectUsableNativeModel(configuredModels, await enabledProviders());
+  if (!model) throw forbidden('Chat is temporarily unavailable. Please try again later.');
   const usage = await withTransaction(async (client) => {
     await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
     const { rows: [usage] } = await client.query(`INSERT INTO studio_admin_chat_usage(user_id,usage_date,requests)

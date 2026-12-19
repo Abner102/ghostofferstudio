@@ -3,6 +3,8 @@
 ## Chat-first Super Admin AI
 
 - Replaced the Super Admin agent-management page with a plain chatbot for general questions, platform guidance, writing, and task planning.
+- Routed the Super Admin AI Workspace directly to the same chatbot, bypassing specialist selection and subscription or plan requirements.
+- Selected the configured enabled model directly, preferring the low-cost Basic/OpenRouter tier before other configured tiers.
 - Removed agent repository, marketplace, folder, publishing, and pricing links from the visible AI admin navigation; old folder URLs now redirect to chat.
 - Removed orphaned agent upload and questionnaire UI components after confirming they had no other imports.
 - Kept existing agent, subscription, payment, Brain, and MCP data and backend records intact.
